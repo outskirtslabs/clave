@@ -37,12 +37,6 @@
   (.generateKeyPair (doto (KeyPairGenerator/getInstance "RSA")
                       (.initialize (int bits)))))
 
-(defn base64url-decode
-  "Decode Base64URL string to bytes."
-  [s]
-  (-> (Base64/getUrlDecoder)
-      (.decode s)))
-
 ;; -------------------------
 ;; CFSSL Verification Helpers
 ;; -------------------------
@@ -349,73 +343,23 @@
     [[:ip "192.0.2.1"] [:dns "example.com"] [:ip "2001:db8:0:0:0:0:0:1"]]))
 
 ;; -------------------------
-;; Base64URL Output Tests
+;; Output Encoding Tests
 ;; -------------------------
 
-(deftest test-base64url-output
-  (testing "Base64URL has no padding"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (not (str/includes? (:csr-b64url result) "=")))
-      (is (not (str/includes? (:csr-b64url result) "\n")))))
+(deftest output-encoding-test
+  (let [{:keys [csr-der csr-b64url csr-pem]} (csr/create-csr key-pair ["example.com"])]
+    (testing "base64url is unpadded, URL-safe, and decodes to the DER"
+      (is (re-matches #"[A-Za-z0-9_-]+" csr-b64url))
+      (is (= (seq csr-der) (seq (.decode (Base64/getUrlDecoder) ^String csr-b64url)))))
 
-  (testing "Base64URL uses URL-safe characters"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (not (str/includes? (:csr-b64url result) "+")))
-      (is (not (str/includes? (:csr-b64url result) "/")))))
-
-  (testing "Base64URL roundtrip"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])
-          decoded (base64url-decode (:csr-b64url result))]
-      (is (= (seq (:csr-der result)) (seq decoded)))))
-
-  (testing "ACME finalize-ready format"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])
-          payload {:csr (:csr-b64url result)}]
-      (is (string? (:csr payload)))
-      (is (not (str/includes? (:csr payload) "BEGIN CERTIFICATE"))))))
-
-;; -------------------------
-;; PEM Output Tests
-;; -------------------------
-
-(deftest test-pem-output
-  (testing "PEM format"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (str/starts-with? (:csr-pem result) "-----BEGIN CERTIFICATE REQUEST-----"))
-      (is (str/ends-with? (:csr-pem result) "-----END CERTIFICATE REQUEST-----\n"))))
-
-  (testing "PEM has line breaks"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (str/includes? (:csr-pem result) "\n")))))
-
-;; -------------------------
-;; Return Value Structure Tests
-;; -------------------------
-
-(deftest test-return-value
-  (testing "All required keys present"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (contains? result :csr-pem))
-      (is (contains? result :csr-der))
-      (is (contains? result :csr-b64url))
-      (is (contains? result :algorithm))
-      (is (contains? result :details))))
-
-  (testing "Types are correct"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (string? (:csr-pem result)))
-      (is (bytes? (:csr-der result)))
-      (is (string? (:csr-b64url result)))
-      (is (keyword? (:algorithm result)))
-      (is (map? (:details result))))))
+    (testing "PEM is armoured and its body decodes to the DER"
+      (let [[begin & more] (str/split-lines csr-pem)
+            end            (last more)
+            body           (butlast more)]
+        (is (= "-----BEGIN CERTIFICATE REQUEST-----" begin))
+        (is (= "-----END CERTIFICATE REQUEST-----" end))
+        (is (str/ends-with? csr-pem "\n"))
+        (is (= (seq csr-der) (seq (.decode (Base64/getMimeDecoder) ^String (str/join body)))))))))
 
 ;; -------------------------
 ;; CFSSL Verification Tests

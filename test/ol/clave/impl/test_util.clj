@@ -82,26 +82,6 @@
                             :expected expected#, :actual actual#})))
             e#))))
 
-(defmacro with-pebble
-  {:clj-kondo/lint-as 'clojure.core/with-open}
-  [[pebble# init-expr] & body]
-  `(let [~pebble# ~init-expr]
-     (try
-       (wait-for-pebble)
-       ~@body
-       (finally
-         (pebble-stop ~pebble#)))))
-
-(defmacro use-pebble
-  {:clj-kondo/lint-as 'clojure.core/do}
-  [& body]
-  `(let [pebble# (pebble-start)]
-     (try
-       (wait-for-pebble)
-       ~@body
-       (finally
-         (pebble-stop pebble#)))))
-
 (defn fresh-session
   "Creates a fresh ACME session with a newly generated account key.
   Each call generates a unique account, allowing tests to share a Pebble instance

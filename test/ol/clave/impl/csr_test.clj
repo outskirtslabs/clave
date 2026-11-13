@@ -9,7 +9,7 @@
    [ol.clave.certificate.impl.keygen :as kg]
    [ol.clave.crypto.impl.der :as der])
   (:import
-   [java.security KeyPairGenerator]
+   [java.security KeyPairGenerator PublicKey]
    [java.util Base64]
    [org.bouncycastle.asn1.pkcs PKCSObjectIdentifiers]
    [org.bouncycastle.asn1.x509
@@ -17,20 +17,18 @@
     Extensions
     GeneralName
     GeneralNames]
+   [org.bouncycastle.operator.jcajce JcaContentVerifierProviderBuilder]
    [org.bouncycastle.pkcs PKCS10CertificationRequest]))
 
 ;; -------------------------
 ;; Test Helpers
 ;; -------------------------
 
-(defn ed25519-available?
-  "Check if Ed25519 is available (Java 15+)."
-  []
-  (try
-    (KeyPairGenerator/getInstance "Ed25519")
-    true
-    (catch Exception _
-      false)))
+(defn rsa-key-pair
+  "Generates an RSA key pair of `bits`, for sizes keygen does not offer."
+  [bits]
+  (.generateKeyPair (doto (KeyPairGenerator/getInstance "RSA")
+                      (.initialize (int bits)))))
 
 (defn base64url-decode
   "Decode Base64URL string to bytes."
@@ -146,6 +144,11 @@
       (.getAlgorithm)
       (.getId)))
 
+(defn bc-signature-valid?
+  "Verifies the CSR's self-signature against `public-key` with BouncyCastle."
+  [^PKCS10CertificationRequest csr public-key]
+  (.isSignatureValid csr (.build (JcaContentVerifierProviderBuilder.) ^PublicKey public-key)))
+
 ;; -------------------------
 ;; DER Encoding Primitives Tests
 ;; -------------------------
@@ -241,35 +244,30 @@
       (is (= [0x31 0x00] (vec result)))))) ; unused bits
 
 ;; -------------------------
-;; Algorithm Selection Tests
+;; Key Type Tests
 ;; -------------------------
 
-(deftest test-algorithm-selection
-  (testing "RSA 2048"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      (is (= :rsa-2048 (:algorithm result)))))
+(defn key-type-facts
+  "Creates a CSR for `key-pair` and returns what the key type determines."
+  [key-pair]
+  (let [result (csr/create-csr key-pair ["example.com"])
+        bc-csr (bc-parse-csr (:csr-der result))]
+    {:algorithm        (:algorithm result)
+     :signature-oid    (bc-get-signature-algorithm-oid bc-csr)
+     :signature-valid? (bc-signature-valid? bc-csr (.getPublic key-pair))}))
 
-  (testing "RSA 4096"
-    (let [kp (kg/generate :rsa4096)
-          result (csr/create-csr kp ["test.com"])]
-      (is (= :rsa-4096 (:algorithm result)))))
-
-  (testing "ECDSA P-256"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["test.com"])]
-      (is (= :ec-p256 (:algorithm result)))))
-
-  (testing "ECDSA P-384"
-    (let [kp (kg/generate :p384)
-          result (csr/create-csr kp ["test.com"])]
-      (is (= :ec-p384 (:algorithm result)))))
-
-  (testing "Ed25519"
-    (when (ed25519-available?)
-      (let [kp (kg/generate :ed25519)
-            result (csr/create-csr kp ["test.com"])]
-        (is (= :ed25519 (:algorithm result)))))))
+(deftest key-type-test
+  (are [key-pair algorithm signature-oid]
+       (= {:algorithm        algorithm
+           :signature-oid    signature-oid
+           :signature-valid? true}
+          (key-type-facts key-pair))
+    (kg/generate :rsa2048) :rsa-2048 "1.2.840.113549.1.1.11"
+    (rsa-key-pair 3072)    :rsa-3072 "1.2.840.113549.1.1.11"
+    (kg/generate :rsa4096) :rsa-4096 "1.2.840.113549.1.1.11"
+    (kg/generate :p256)    :ec-p256  "1.2.840.10045.4.3.2"
+    (kg/generate :p384)    :ec-p384  "1.2.840.10045.4.3.3"
+    (kg/generate :ed25519) :ed25519  "1.3.101.112"))
 
 ;; -------------------------
 ;; Subject DN Tests
@@ -512,45 +510,6 @@
 ;; -------------------------
 
 (deftest test-e2e-csr-generation
-  (testing "Complete CSR generation - RSA"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp
-                                 ["example.com"
-                                  "www.example.com"
-                                  "*.api.example.com"])
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (string? (:csr-pem result)))
-      (is (bytes? (:csr-der result)))
-      (is (string? (:csr-b64url result)))
-      (is (= :rsa-2048 (:algorithm result)))
-      (is (some? bc-csr) "BC should parse CSR")
-      (is (= "1.2.840.113549.1.1.11" (bc-get-signature-algorithm-oid bc-csr)))))
-
-  (testing "Complete CSR generation - ECDSA P-256"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["example.com" "www.example.com"])
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (= :ec-p256 (:algorithm result)))
-      (is (some? bc-csr) "BC should parse CSR")
-      (is (= "1.2.840.10045.4.3.2" (bc-get-signature-algorithm-oid bc-csr)))))
-
-  (testing "Complete CSR generation - ECDSA P-384"
-    (let [kp (kg/generate :p384)
-          result (csr/create-csr kp ["example.com"])
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (= :ec-p384 (:algorithm result)))
-      (is (some? bc-csr) "BC should parse CSR")
-      (is (= "1.2.840.10045.4.3.3" (bc-get-signature-algorithm-oid bc-csr)))))
-
-  (testing "Complete CSR generation - Ed25519"
-    (when (ed25519-available?)
-      (let [kp (kg/generate :ed25519)
-            result (csr/create-csr kp ["example.com"])
-            bc-csr (bc-parse-csr (:csr-der result))]
-        (is (= :ed25519 (:algorithm result)))
-        (is (some? bc-csr) "BC should parse CSR")
-        (is (= "1.3.101.112" (bc-get-signature-algorithm-oid bc-csr))))))
-
   (testing "Mixed DNS and IP SANs"
     (let [kp (kg/generate :rsa2048)
           result (csr/create-csr kp ["example.com" "192.0.2.1" "2001:db8::1"])
@@ -584,28 +543,6 @@
          clojure.lang.ExceptionInfo
          #"Multiple wildcards"
          (csr/create-csr (kg/generate :rsa2048) ["*.*.*.*"])))))
-
-;; -------------------------
-;; Signature Verification Tests
-;; -------------------------
-
-(deftest test-signature-self-verification
-  (testing "RSA signature can be verified"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["test.com"])]
-      ;; Basic validation: CSR was generated without throwing
-      (is (some? (:csr-der result)))))
-
-  (testing "ECDSA signature can be verified"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["test.com"])]
-      (is (some? (:csr-der result)))))
-
-  (testing "Ed25519 signature can be verified"
-    (when (ed25519-available?)
-      (let [kp (kg/generate :ed25519)
-            result (csr/create-csr kp ["test.com"])]
-        (is (some? (:csr-der result)))))))
 
 ;; -------------------------
 ;; CFSSL Verification Tests
@@ -680,14 +617,13 @@
   (if-not (cfssl-available?)
     (throw (ex-info "cfssl not available in PATH - required for verification tests"
                     {:test :cfssl-verification-ed25519}))
-    (when (ed25519-available?)
-      (testing "Ed25519 CSR"
-        (let [kp (kg/generate :ed25519)
-              result (csr/create-csr kp ["ed25519.example.com"] {:use-cn? true})
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (= "ed25519.example.com" (cfssl-subject-cn cfssl-json)))
-          (is (cfssl-has-san? cfssl-json :dns "ed25519.example.com")))))))
+    (testing "Ed25519 CSR"
+      (let [kp (kg/generate :ed25519)
+            result (csr/create-csr kp ["ed25519.example.com"] {:use-cn? true})
+            cfssl-json (cfssl-verify-csr (:csr-pem result))]
+        (is (some? cfssl-json))
+        (is (= "ed25519.example.com" (cfssl-subject-cn cfssl-json)))
+        (is (cfssl-has-san? cfssl-json :dns "ed25519.example.com"))))))
 
 (deftest test-cfssl-verification-unicode
   (if-not (cfssl-available?)
@@ -773,42 +709,6 @@
         (is (= 1 (count (get-in result [:details :sans]))))
         (is (= 1 (count bc-sans)) "Should deduplicate to 1 punycode SAN")
         (is (= "xn--mnchen-3ya.example" (:value (first bc-sans))))))))
-
-(deftest test-bc-algorithm-oids
-  (testing "Algorithm OID verification in actual DER encoding"
-    (testing "RSA uses SHA256withRSA OID 1.2.840.113549.1.1.11"
-      (doseq [key-type [:rsa2048 :rsa4096]]
-        (let [kp (kg/generate key-type)
-              result (csr/create-csr kp ["test.example.com"])
-              bc-csr (bc-parse-csr (:csr-der result))
-              oid (bc-get-signature-algorithm-oid bc-csr)]
-          (is (= "1.2.840.113549.1.1.11" oid)
-              (str key-type " should use SHA256withRSA OID")))))
-
-    (testing "ECDSA P-256 uses ecdsa-with-SHA256 OID 1.2.840.10045.4.3.2"
-      (let [kp (kg/generate :p256)
-            result (csr/create-csr kp ["test.example.com"])
-            bc-csr (bc-parse-csr (:csr-der result))
-            oid (bc-get-signature-algorithm-oid bc-csr)]
-        (is (= "1.2.840.10045.4.3.2" oid)
-            "ECDSA P-256 should use ecdsa-with-SHA256 OID")))
-
-    (testing "ECDSA P-384 uses ecdsa-with-SHA384 OID 1.2.840.10045.4.3.3"
-      (let [kp (kg/generate :p384)
-            result (csr/create-csr kp ["test.example.com"])
-            bc-csr (bc-parse-csr (:csr-der result))
-            oid (bc-get-signature-algorithm-oid bc-csr)]
-        (is (= "1.2.840.10045.4.3.3" oid)
-            "ECDSA P-384 should use ecdsa-with-SHA384 OID")))
-
-    (testing "Ed25519 uses correct OID 1.3.101.112"
-      (when (ed25519-available?)
-        (let [kp (kg/generate :ed25519)
-              result (csr/create-csr kp ["test.example.com"])
-              bc-csr (bc-parse-csr (:csr-der result))
-              oid (bc-get-signature-algorithm-oid bc-csr)]
-          (is (= "1.3.101.112" oid)
-              "Ed25519 should use OID 1.3.101.112"))))))
 
 ;; -------------------------
 ;; OCSP Must-Staple Extension Tests

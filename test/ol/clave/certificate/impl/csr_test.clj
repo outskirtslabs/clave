@@ -166,6 +166,10 @@
     (catch clojure.lang.ExceptionInfo e
       [(:type (ex-data e)) (ex-message e)])))
 
+(def long-dns-name
+  "A 254-octet DNS name, one over the RFC 1035 limit."
+  (str/join "." (concat (repeat 3 (apply str (repeat 63 "a"))) [(apply str (repeat 62 "a"))])))
+
 (deftest san-rejection-test
   (are [sans error] (= error (rejection sans))
     []                   [::errors/invalid-san "SANs cannot be empty"]
@@ -176,7 +180,17 @@
     ["example.*.com"]    [::errors/invalid-san "Wildcard must be first label with dot separator"]
     ["example..com"]     [::errors/invalid-idna "Invalid IDNA domain: example..com"]
     ["exa_mple.com"]     [::errors/invalid-idna "Invalid IDNA domain: exa_mple.com"]
-    ["-example.com"]     [::errors/invalid-idna "Invalid IDNA domain: -example.com"]))
+    ["-example.com"]     [::errors/invalid-idna "Invalid IDNA domain: -example.com"]
+    ["*.-example.com"]   [::errors/invalid-idna "Invalid IDNA domain: -example.com"]
+    [""]                 [::errors/invalid-san "Empty DNS name"]
+    ["."]                [::errors/invalid-san "Empty DNS name"]
+    ["example.com.."]    [::errors/invalid-san "DNS name cannot end with a dot"]
+    [long-dns-name]      [::errors/invalid-san "DNS name too long (max 253 octets)"]
+    [(str "*." (subs long-dns-name 2))] [::errors/invalid-san "DNS name too long (max 253 octets)"]
+    ["ab--cd.example"]   [::errors/invalid-san "Reserved DNS label: \"--\" in positions 3 and 4"]
+    ["999.1.1.1"]        [::errors/invalid-san "Top-level DNS label cannot be all digits"]
+    ["1.2.3"]            [::errors/invalid-san "Top-level DNS label cannot be all digits"]
+    ["example.123"]      [::errors/invalid-san "Top-level DNS label cannot be all digits"]))
 
 (defn csr-sans
   "Creates a CSR for `sans` and returns its SANs as [type value] pairs, both
@@ -199,11 +213,120 @@
     ["münchen.example.com"]                  [[:dns "xn--mnchen-3ya.example.com"]]
     ["café.example"]                         [[:dns "xn--caf-dma.example"]]
     ["xn--mnchen-3ya.example"]               [[:dns "xn--mnchen-3ya.example"]]
+    ["*.münchen.example"]                    [[:dns "*.xn--mnchen-3ya.example"]]
+    [" Example.COM. "]                       [[:dns "example.com"]]
+    ["localhost"]                            [[:dns "localhost"]]
+    ["1.example.com"]                        [[:dns "1.example.com"]]
+    ["ab-cd.example"]                        [[:dns "ab-cd.example"]]
     ["192.0.2.1"]                            [[:ip "192.0.2.1"]]
     ["2001:db8::1"]                          [[:ip "2001:db8:0:0:0:0:0:1"]]
     ["example.com" "192.0.2.1" "2001:db8::1"] [[:dns "example.com"]
                                                [:ip "192.0.2.1"]
                                                [:ip "2001:db8:0:0:0:0:0:1"]]))
+
+;; Vectors from Boulder's TestWellFormedIdentifiers (policy/pa_test.go at
+;; letsencrypt/boulder 7a93d59) and certmagic's TestSubjectQualifiesForPublicCert
+;; (certificates_test.go at caddyserver/certmagic cfd2020). Rows those suites
+;; reject only by CA or public-trust policy (public suffixes, single labels,
+;; label counts, private addresses) are in dns-san-vectors-accepted-test.
+
+(deftest dns-san-vectors-rejected-test
+  (are [san error-type] (= error-type (first (rejection [san])))
+    ;; Boulder: characters outside LDH (RFC 3490 STD3 rules)
+    "zomb!.com"                                   ::errors/invalid-idna
+    "emailaddress@myseriously.present.com"        ::errors/invalid-idna
+    "user:pass@myseriously.present.com"           ::errors/invalid-idna
+    "www.zombo_com.com"                           ::errors/invalid-idna
+    "www.zom_bo.com"                              ::errors/invalid-idna
+    "[2001:db8:85a3:8d3:1319:8a2e:370:7348]"      ::errors/invalid-idna
+    "[2001:db8:85a3:8d3:1319:8a2e:370:7348]:443"  ::errors/invalid-idna
+    "2001:db8::/32"                               ::errors/invalid-idna
+    "192.168.1.0/24"                              ::errors/invalid-idna
+    "192.168.1.1:443"                             ::errors/invalid-idna
+    "3fff:aaa:a:c0ff:ee:a:bad:deed:ffff"          ::errors/invalid-idna
+    "3fff:aaa:a:c0ff:ee:a:bad:mead"               ::errors/invalid-idna
+    ;; Boulder: bidi controls and a lone byte order mark (RFC 3491 Nameprep)
+    "\uFEFF"                                      ::errors/invalid-idna
+    "www.zom\u202Ebo.com"                         ::errors/invalid-idna
+    "\u202Ewww.zombo.com"                         ::errors/invalid-idna
+    "www.zom\u200Fbo.com"                         ::errors/invalid-idna
+    "\u200Fwww.zombo.com"                         ::errors/invalid-idna
+    ;; Boulder: label length and hyphen placement (RFC 1035 2.3.4, RFC 5890 2.3.1)
+    "www.abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz.com" ::errors/invalid-idna
+    "www.-ombo.com"                               ::errors/invalid-idna
+    "www.zomb-.com"                               ::errors/invalid-idna
+    "xn--.net"                                    ::errors/invalid-idna
+    "-0b.net"                                     ::errors/invalid-idna
+    "-0.net"                                      ::errors/invalid-idna
+    "-.net"                                       ::errors/invalid-idna
+    "---.net"                                     ::errors/invalid-idna
+    ;; Boulder: name length, 254 octets (RFC 1035 2.3.4)
+    "www.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345.com" ::errors/invalid-idna
+    ;; Boulder: empty labels and root labels (BR dNSName)
+    "..a"                                         ::errors/invalid-idna
+    "a..a"                                        ::errors/invalid-idna
+    ".a..a"                                       ::errors/invalid-idna
+    "..foo.com"                                   ::errors/invalid-idna
+    "....."                                       ::errors/invalid-idna
+    ".a."                                         ::errors/invalid-idna
+    "."                                           ::errors/invalid-san
+    ".."                                          ::errors/invalid-san
+    "a.."                                         ::errors/invalid-san
+    ;; Boulder: wildcards (RFC 6125 6.4.3)
+    "*"                                           ::errors/invalid-san
+    "**"                                          ::errors/invalid-san
+    "*.*"                                         ::errors/invalid-san
+    "zombo*com"                                   ::errors/invalid-san
+    ;; Boulder: all-numeric top-level label (RFC 1123 2.1)
+    "0"                                           ::errors/invalid-san
+    "1"                                           ::errors/invalid-san
+    "www.zombo.163"                               ::errors/invalid-san
+    "192.168.1.1.1"                               ::errors/invalid-san
+    "192.168.1.256"                               ::errors/invalid-san
+    ;; Boulder: reserved LDH labels (RFC 5890 2.3.1, BR 7.1.4.2.1)
+    "bq--abwhky3f6fxq.jakacomo.com"               ::errors/invalid-san
+    "bq---abwhky3f6fxq.jakacomo.com"              ::errors/invalid-san
+    "h---test.hk2yz.org"                          ::errors/invalid-san
+    ;; certmagic: placeholders and junk that leak in from configuration
+    ""                                            ::errors/invalid-san
+    " "                                           ::errors/invalid-san
+    ".tld"                                        ::errors/invalid-idna
+    "*.*.example.com"                             ::errors/invalid-san
+    "sub.*.example.com"                           ::errors/invalid-san
+    "*sub.example.com"                            ::errors/invalid-san
+    "$hostname"                                   ::errors/invalid-idna
+    "%HOSTNAME%"                                  ::errors/invalid-idna
+    "{hostname}"                                  ::errors/invalid-idna
+    "hostname!"                                   ::errors/invalid-idna
+    "<hostname>"                                  ::errors/invalid-idna
+    "# hostname"                                  ::errors/invalid-idna
+    "// hostname"                                 ::errors/invalid-idna
+    "user@hostname"                               ::errors/invalid-idna
+    "hostname;"                                   ::errors/invalid-idna
+    "\"hostname\""                                ::errors/invalid-idna))
+
+(deftest dns-san-vectors-accepted-test
+  (are [san normalized] (= [[:dns normalized]] (:details (csr-sans [san])))
+    ;; Boulder: 240 octets is within the limit
+    "www.ef0123456789abcdef013456789abcdef012345.789abcdef012345679abcdef0123456789abcdef01234.6789abcdef0123456789abcdef0.23456789abcdef0123456789a.cdef0123456789abcdef0123456789ab.def0123456789abcdef0123456789.bcdef0123456789abcdef012345.com"
+    "www.ef0123456789abcdef013456789abcdef012345.789abcdef012345679abcdef0123456789abcdef01234.6789abcdef0123456789abcdef0.23456789abcdef0123456789a.cdef0123456789abcdef0123456789ab.def0123456789abcdef0123456789.bcdef0123456789abcdef012345.com"
+    ;; Boulder policy, not syntax: single labels, label counts, public suffixes
+    "localhost"                                   "localhost"
+    "zombocom"                                    "zombocom"
+    "a.b.c.d.e.f.g.h.i.j.k"                       "a.b.c.d.e.f.g.h.i.j.k"
+    "example.internal"                            "example.internal"
+    "co.uk"                                       "co.uk"
+    "192.168.1.a1"                                "192.168.1.a1"
+    ;; Boulder requires normalized input; clave normalizes it
+    "CapitalizedLetters.com"                      "capitalizedletters.com"
+    "www.zombo.com."                              "www.zombo.com"
+    "zömbo.com"                                   "xn--zmbo-5qa.com"
+    ;; RFC 3491 Nameprep maps U+FEFF to nothing
+    "\uFEFFwww.zombo.com"                         "www.zombo.com"
+    ;; certmagic: valid names
+    "hostname"                                    "hostname"
+    "Sub.Example.COM"                             "sub.example.com"
+    "*.example.com"                               "*.example.com"))
 
 (deftest san-deduplication-test
   (are [sans expected] (= {:details expected :encoded expected} (csr-sans sans))

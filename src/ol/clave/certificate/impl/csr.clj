@@ -60,113 +60,60 @@
 
 ;;; SAN Validation & Normalization
 
-(defn- validate-dns-label
-  "Validate DNS label syntax per RFC 1035.
-
-  NOTE: Expects label to already be lowercased and IDNA-encoded."
-  [label]
-  (cond
-    (str/blank? label)
-    (throw (errors/ex errors/invalid-san
-                      "Empty DNS label"
-                      {::errors/label label}))
-
-    (> (count label) 253)
-    (throw (errors/ex errors/invalid-san
-                      "DNS name too long (max 253 octets)"
-                      {::errors/label label
-                       ::errors/length (count label)}))
-
-    (re-find #"\.\." label)
-    (throw (errors/ex errors/invalid-san
-                      "Empty label between dots"
-                      {::errors/label label}))
-
-    (re-find #"[^a-z0-9.\-]" label)
-    (throw (errors/ex errors/invalid-san
-                      "Invalid characters in DNS label"
-                      {::errors/label label}))
-
-    :else
-    (doseq [part (str/split label #"\.")]
-      (when (> (count part) 63)
-        (throw (errors/ex errors/invalid-san
-                          "DNS label too long (max 63 octets)"
-                          {::errors/label part
-                           ::errors/length (count part)})))
-      (when (or (str/starts-with? part "-") (str/ends-with? part "-"))
-        (throw (errors/ex errors/invalid-san
-                          "DNS label cannot start or end with hyphen"
-                          {::errors/label part}))))))
-
 (defn- validate-wildcard
-  "Validate wildcard DNS name per RFC 6125.
+  "Validate wildcard placement (RFC 6125 6.4.3): at most one `*`, and only as
+  the entire first label."
+  [dns-name]
+  (cond
+    (< 1 (count (filter #{\*} dns-name)))
+    (throw (errors/ex errors/invalid-san
+                      "Multiple wildcards not allowed"
+                      {::errors/san dns-name}))
 
-  Rejects wildcards in IP addresses."
-  [value is-ip?]
-  (when (str/includes? value "*")
+    (and (str/includes? dns-name "*") (not (str/starts-with? dns-name "*.")))
+    (throw (errors/ex errors/invalid-san
+                      "Wildcard must be first label with dot separator"
+                      {::errors/san dns-name}))))
+
+(defn- validate-dns-name
+  "Validate an IDNA-encoded DNS name against the rules IDNA does not enforce.
+
+  IDNA ToASCII with STD3 rules (RFC 3490 4.1, steps 3 and 8) already rejects
+  non-LDH characters, leading or trailing hyphens, and labels outside 1 to 63
+  octets. This adds:
+
+  - a non-empty name without a root label (Baseline Requirements, dNSName)
+  - at most 253 octets (RFC 1035 2.3.4)
+  - no `--` in positions 3 and 4 except in `xn--` labels (RFC 5890 2.3.1)
+  - a top-level label that is not all digits (RFC 1123 2.1)"
+  [ascii]
+  (let [labels (str/split ascii #"\." -1)
+        fail   #(throw (errors/ex errors/invalid-san % {::errors/san ascii}))]
     (cond
-      is-ip?
-      (throw (errors/ex errors/invalid-san
-                        "Wildcards not allowed in IP addresses"
-                        {::errors/san value}))
-
-      (not (str/starts-with? value "*."))
-      (throw (errors/ex errors/invalid-san
-                        "Wildcard must be first label with dot separator"
-                        {::errors/san value}))
-
-      (> (count (str/split value #"\*")) 2)
-      (throw (errors/ex errors/invalid-san
-                        "Multiple wildcards not allowed"
-                        {::errors/san value}))
-
-      (= value "*.")
-      (throw (errors/ex errors/invalid-san
-                        "Wildcard must have base domain after *."
-                        {::errors/san value}))
-
-      :else
-      (let [base-domain (subs value 2)]
-        (when (str/includes? base-domain "*")
-          (throw (errors/ex errors/invalid-san
-                            "Wildcard only allowed in first label"
-                            {::errors/san value})))
-        (validate-dns-label base-domain)))))
+      (str/blank? ascii)                           (fail "Empty DNS name")
+      (str/ends-with? ascii ".")                   (fail "DNS name cannot end with a dot")
+      (< 253 (count ascii))                        (fail "DNS name too long (max 253 octets)")
+      (some #(re-matches #"(?!xn--)..--.*" %) labels) (fail "Reserved DNS label: \"--\" in positions 3 and 4")
+      (re-matches #"[0-9]+" (last labels))         (fail "Top-level DNS label cannot be all digits"))))
 
 (defn- normalize-dns-san
-  "Normalize and validate DNS SAN value.
+  "Normalize and validate a DNS SAN.
 
-  - Convert to lowercase
-  - Remove trailing dot (unless it's the root '.')
-  - Validate wildcard usage BEFORE IDNA (wildcards contain *)
-  - Apply IDNA encoding for Unicode labels
-  - Validate label syntax"
+  Trims, lowercases and strips one trailing dot, checks wildcard placement,
+  IDNA-encodes the name without its `*.` prefix, then validates the encoded
+  name, prefix included, with [[validate-dns-name]]."
   [dns-value]
-  (let [normalized (-> dns-value
-                       str/trim
-                       str/lower-case
-                       (cond-> (and (str/ends-with? dns-value ".")
-                                    (not= dns-value "."))
-                         (subs 0 (dec (count dns-value)))))
-        ;; Validate wildcards BEFORE IDNA (wildcards contain * which fails IDNA)
-        _ (validate-wildcard normalized false)
-        ;; Handle wildcard separately - don't IDNA encode the wildcard part
-        ascii (if (str/starts-with? normalized "*.")
-                (str "*." (x509/idna-encode (subs normalized 2)))
-                (x509/idna-encode normalized))]
-    (validate-dns-label (if (str/starts-with? ascii "*.")
-                          (subs ascii 2) ; validate non-wildcard part
-                          ascii))
+  (let [dns-name  (-> dns-value str/trim str/lower-case (str/replace #"\.$" ""))
+        _         (validate-wildcard dns-name)
+        wildcard? (str/starts-with? dns-name "*.")
+        ascii     (cond->> (x509/idna-encode (cond-> dns-name wildcard? (subs 2)))
+                    wildcard? (str "*."))]
+    (validate-dns-name ascii)
     ascii))
 
 (defn- normalize-ip-san
-  "Normalize IP address and validate it's not a wildcard."
+  "Normalize an IP address to InetAddress textual form."
   [ip-str]
-  (when (str/includes? ip-str "*")
-    (throw (errors/ex errors/invalid-san
-                      "Wildcards not allowed in IP addresses"
-                      {::errors/san ip-str})))
   (try
     (let [addr (InetAddress/getByName ip-str)]
       (.getHostAddress addr))
@@ -196,7 +143,7 @@
 (defn- normalize-sans
   "Normalize and deduplicate SANs.
 
-  - DNS: lowercase, IDNA encode, validate wildcards
+  - DNS: lowercase, IDNA encode, validate (see [[normalize-dns-san]])
   - IP: parse and normalize (IPv6 canonical form)
   - Deduplicate: same type and normalized value, keeping the first
 

@@ -41,54 +41,21 @@
 ;; CFSSL Verification Helpers
 ;; -------------------------
 
-(defn cfssl-available?
-  "Check if cfssl is available in PATH."
-  []
-  (try
-    (let [result (shell/sh "cfssl" "version")]
-      (zero? (:exit result)))
-    (catch Exception _
-      false)))
+(defn cfssl-summary
+  "Parses `csr-pem` with `cfssl certinfo` and returns the fields under test.
 
-(defn cfssl-verify-csr
-  "Verify CSR using cfssl and return parsed JSON.
-
-  Returns nil if cfssl is not available or verification fails."
+  cfssl uses Go's crypto/x509, an independent parser. `:signature-algorithm`
+  is Go's x509.SignatureAlgorithm number: 4 SHA256-RSA, 10 ECDSA-SHA256,
+  11 ECDSA-SHA384, 16 Ed25519. Throws when cfssl is missing or fails."
   [csr-pem]
-  (when (cfssl-available?)
-    (try
-      (let [result (shell/sh "cfssl" "certinfo" "-csr" "-"
-                             :in csr-pem)]
-        (when (zero? (:exit result))
-          (json/read-json (:out result)
-                          :key-fn keyword)))
-      (catch Exception e
-        (println "CFSSL verification failed:" (.getMessage e))
-        nil))))
-
-(defn cfssl-has-san?
-  "Check if CFSSL output contains a specific SAN."
-  [cfssl-json san-type san-value]
-  (case san-type
-    :dns (some #(= san-value %) (:DNSNames cfssl-json))
-    :ip (some #(= san-value %) (:IPAddresses cfssl-json))
-    false))
-
-(defn cfssl-subject-cn
-  "Extract CommonName from CFSSL output."
-  [cfssl-json]
-  (get-in cfssl-json [:Subject :CommonName]))
-
-(defn cfssl-signature-algorithm
-  "Extract signature algorithm ID from CFSSL output.
-
-  Returns:
-  - 4 for SHA256-RSA (1.2.840.113549.1.1.11)
-  - 10 for ECDSA-SHA256 (1.2.840.10045.4.3.2)
-  - 11 for ECDSA-SHA384 (1.2.840.10045.4.3.3)
-  - other for Ed25519"
-  [cfssl-json]
-  (:SignatureAlgorithm cfssl-json))
+  (let [{:keys [exit out err]} (shell/sh "cfssl" "certinfo" "-csr" "-" :in csr-pem)]
+    (when-not (zero? exit)
+      (throw (ex-info "cfssl certinfo failed" {:exit exit :err err})))
+    (let [info (json/read-json out :key-fn keyword)]
+      {:subject-cn          (get-in info [:Subject :CommonName])
+       :dns                 (:DNSNames info)
+       :ip                  (:IPAddresses info)
+       :signature-algorithm (:SignatureAlgorithm info)})))
 
 ;; -------------------------
 ;; BouncyCastle Helpers
@@ -365,121 +332,34 @@
 ;; CFSSL Verification Tests
 ;; -------------------------
 
-(deftest test-cfssl-verification-rsa
-  (if-not (cfssl-available?)
-    (throw (ex-info "cfssl not available in PATH - required for verification tests"
-                    {:test :cfssl-verification-rsa}))
-    (do
-      (testing "RSA 2048 CSR can be parsed by CFSSL"
-        (let [kp (kg/generate :rsa2048)
-              result (csr/create-csr kp ["test.example.com" "www.test.example.com"] {:use-cn? true})
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json) "CFSSL should parse the CSR")
-          (is (= "test.example.com" (cfssl-subject-cn cfssl-json)))
-          (is (cfssl-has-san? cfssl-json :dns "test.example.com"))
-          (is (cfssl-has-san? cfssl-json :dns "www.test.example.com"))
-          (is (= 4 (cfssl-signature-algorithm cfssl-json)) "Should be SHA256-RSA")))
+(deftest cfssl-key-type-test
+  (are [key-pair signature-algorithm]
+       (= {:subject-cn          "example.com"
+           :dns                 ["example.com" "www.example.com"]
+           :ip                  nil
+           :signature-algorithm signature-algorithm}
+          (cfssl-summary (:csr-pem (csr/create-csr key-pair
+                                                   ["example.com" "www.example.com"]
+                                                   {:use-cn? true}))))
+    (kg/generate :rsa2048) 4
+    (kg/generate :rsa4096) 4
+    (kg/generate :p256)    10
+    (kg/generate :p384)    11
+    (kg/generate :ed25519) 16))
 
-      (testing "RSA 2048 with empty subject (modern ACME)"
-        (let [kp (kg/generate :rsa2048)
-              result (csr/create-csr kp ["example.com" "www.example.com"] {:use-cn? false})
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (or (nil? (cfssl-subject-cn cfssl-json))
-                  (str/blank? (cfssl-subject-cn cfssl-json)))
-              "Subject CN should be empty for modern ACME")
-          (is (cfssl-has-san? cfssl-json :dns "example.com"))
-          (is (cfssl-has-san? cfssl-json :dns "www.example.com"))))
+(deftest cfssl-san-test
+  (are [sans expected]
+       (= expected
+          (-> (cfssl-summary (:csr-pem (csr/create-csr key-pair sans)))
+              (select-keys [:subject-cn :dns :ip])))
+    ["example.com" "192.0.2.1" "2001:db8::1"]
+    {:subject-cn "" :dns ["example.com"] :ip ["192.0.2.1" "2001:db8::1"]}
 
-      (testing "RSA 3072"
-        (let [kp (kg/generate :rsa4096)
-              result (csr/create-csr kp ["test3072.example.com"])
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (cfssl-has-san? cfssl-json :dns "test3072.example.com"))
-          (is (= 4 (cfssl-signature-algorithm cfssl-json)))))
+    ["*.example.com" "example.com"]
+    {:subject-cn "" :dns ["*.example.com" "example.com"] :ip nil}
 
-      (testing "RSA 4096"
-        (let [kp (kg/generate :rsa4096)
-              result (csr/create-csr kp ["test4096.example.com"])
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json) "Should parse RSA 4096 CSR (large modulus)")
-          (is (cfssl-has-san? cfssl-json :dns "test4096.example.com"))
-          (is (= 4 (cfssl-signature-algorithm cfssl-json))))))))
-
-(deftest test-cfssl-verification-ecdsa
-  (if-not (cfssl-available?)
-    (throw (ex-info "cfssl not available in PATH - required for verification tests"
-                    {:test :cfssl-verification-ecdsa}))
-    (do
-      (testing "ECDSA P-256 CSR"
-        (let [kp (kg/generate :p256)
-              result (csr/create-csr kp ["ec256.example.com"] {:use-cn? true})
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (= "ec256.example.com" (cfssl-subject-cn cfssl-json)))
-          (is (cfssl-has-san? cfssl-json :dns "ec256.example.com"))
-          (is (= 10 (cfssl-signature-algorithm cfssl-json)) "Should be ECDSA-SHA256")))
-
-      (testing "ECDSA P-384 CSR"
-        (let [kp (kg/generate :p384)
-              result (csr/create-csr kp ["ec384.example.com"] {:use-cn? true})
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (= "ec384.example.com" (cfssl-subject-cn cfssl-json)))
-          (is (cfssl-has-san? cfssl-json :dns "ec384.example.com"))
-          (is (= 11 (cfssl-signature-algorithm cfssl-json)) "Should be ECDSA-SHA384"))))))
-
-(deftest test-cfssl-verification-ed25519
-  (if-not (cfssl-available?)
-    (throw (ex-info "cfssl not available in PATH - required for verification tests"
-                    {:test :cfssl-verification-ed25519}))
-    (testing "Ed25519 CSR"
-      (let [kp (kg/generate :ed25519)
-            result (csr/create-csr kp ["ed25519.example.com"] {:use-cn? true})
-            cfssl-json (cfssl-verify-csr (:csr-pem result))]
-        (is (some? cfssl-json))
-        (is (= "ed25519.example.com" (cfssl-subject-cn cfssl-json)))
-        (is (cfssl-has-san? cfssl-json :dns "ed25519.example.com"))))))
-
-(deftest test-cfssl-verification-unicode
-  (if-not (cfssl-available?)
-    (throw (ex-info "cfssl not available in PATH - required for verification tests"
-                    {:test :cfssl-verification-unicode}))
-    (testing "Unicode domains converted to Punycode"
-      (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["münchen.example" "www.münchen.example"])
-            cfssl-json (cfssl-verify-csr (:csr-pem result))]
-        (is (some? cfssl-json))
-        ;; CFSSL should see punycode versions
-        (is (cfssl-has-san? cfssl-json :dns "xn--mnchen-3ya.example"))
-        (is (cfssl-has-san? cfssl-json :dns "www.xn--mnchen-3ya.example"))))))
-
-(deftest test-cfssl-verification-mixed-sans
-  (if-not (cfssl-available?)
-    (throw (ex-info "cfssl not available in PATH - required for verification tests"
-                    {:test :cfssl-verification-mixed-sans}))
-    (do
-      (testing "Mixed DNS and IP SANs"
-        (let [kp (kg/generate :rsa2048)
-              result (csr/create-csr kp ["example.com" "192.0.2.1" "2001:db8::1"])
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (cfssl-has-san? cfssl-json :dns "example.com"))
-          (is (cfssl-has-san? cfssl-json :ip "192.0.2.1"))
-          ;; IPv6 addresses may be in canonical form
-          (is (or (cfssl-has-san? cfssl-json :ip "2001:db8::1")
-                  (cfssl-has-san? cfssl-json :ip "2001:0db8:0000:0000:0000:0000:0000:0001")
-                  (cfssl-has-san? cfssl-json :ip "2001:DB8::1"))
-              "IPv6 address should be present in some form")))
-
-      (testing "Wildcard SANs"
-        (let [kp (kg/generate :rsa2048)
-              result (csr/create-csr kp ["*.example.com" "example.com"])
-              cfssl-json (cfssl-verify-csr (:csr-pem result))]
-          (is (some? cfssl-json))
-          (is (cfssl-has-san? cfssl-json :dns "*.example.com"))
-          (is (cfssl-has-san? cfssl-json :dns "example.com")))))))
+    ["münchen.example" "www.münchen.example"]
+    {:subject-cn "" :dns ["xn--mnchen-3ya.example" "www.xn--mnchen-3ya.example"] :ip nil}))
 
 ;; -------------------------
 ;; OCSP Must-Staple Extension Tests

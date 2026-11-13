@@ -13,7 +13,7 @@
    [java.net InetAddress]
    [java.security KeyPairGenerator PublicKey]
    [java.util Base64]
-   [org.bouncycastle.asn1 ASN1OctetString]
+   [org.bouncycastle.asn1 ASN1ObjectIdentifier ASN1OctetString]
    [org.bouncycastle.asn1.pkcs PKCSObjectIdentifiers]
    [org.bouncycastle.asn1.x509
     Extension
@@ -68,15 +68,20 @@
   [csr-der]
   (PKCS10CertificationRequest. csr-der))
 
+(defn bc-extensions
+  "Returns the Extensions from the CSR's extensionRequest attribute."
+  ^Extensions [^PKCS10CertificationRequest csr]
+  (let [attr (first (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest))]
+    (Extensions/getInstance (.getObjectAt (.getAttrValues attr) 0))))
+
 (defn bc-get-sans
   "Extract all SANs from a BouncyCastle PKCS10CertificationRequest.
 
   Returns a vector of {:type :dns/:ip :value string} maps. IP values use
   InetAddress formatting, as `:details :sans` does."
   [^PKCS10CertificationRequest csr]
-  (let [attr  (first (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest))
-        exts  (Extensions/getInstance (.getObjectAt (.getAttrValues attr) 0))
-        names (.getNames (GeneralNames/fromExtensions exts Extension/subjectAlternativeName))]
+  (let [names (.getNames (GeneralNames/fromExtensions (bc-extensions csr)
+                                                      Extension/subjectAlternativeName))]
     (mapv (fn [^GeneralName gn]
             (condp = (.getTagNo gn)
               GeneralName/dNSName
@@ -365,42 +370,22 @@
 ;; OCSP Must-Staple Extension Tests
 ;; -------------------------
 
-(def ^:private tls-feature-oid
-  "TLS Feature extension OID (OCSP must-staple)"
-  "1.3.6.1.5.5.7.1.24")
+(defn tls-feature-extension
+  "Returns the CSR's TLS Feature extension as {:critical? :value}, with the
+  value as unsigned bytes, or nil when the extension is absent."
+  [result]
+  (when-let [ext (.getExtension (bc-extensions (bc-parse-csr (:csr-der result)))
+                                (ASN1ObjectIdentifier. "1.3.6.1.5.5.7.1.24"))]
+    {:critical? (.isCritical ext)
+     :value     (mapv #(bit-and % 0xff) (.getOctets (.getExtnValue ext)))}))
 
-(defn- bc-has-tls-feature-extension?
-  "Check if CSR contains the TLS Feature extension (must-staple)."
-  [^PKCS10CertificationRequest csr]
-  (try
-    (let [attrs (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest)]
-      (when (pos? (alength attrs))
-        (let [attr-values (.getAttrValues (aget attrs 0))
-              exts (Extensions/getInstance (.getObjectAt attr-values 0))
-              tls-ext (.getExtension exts (org.bouncycastle.asn1.ASN1ObjectIdentifier. tls-feature-oid))]
-          (some? tls-ext))))
-    (catch Exception _
-      false)))
+(deftest must-staple-test
+  (testing "requested must-staple adds a non-critical SEQUENCE { INTEGER 5 }"
+    (is (= {:critical? false :value [0x30 0x03 0x02 0x01 0x05]}
+           (tls-feature-extension (csr/create-csr key-pair ["example.com"] {:must-staple true})))))
 
-(deftest must-staple-extension-included-when-configured
-  (testing "TLS Feature extension is included when :must-staple true"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["test.example.com"] {:must-staple true})
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (bc-has-tls-feature-extension? bc-csr)
-          "CSR should contain TLS Feature extension"))))
+  (testing "no TLS Feature extension unless requested"
+    (are [opts] (nil? (tls-feature-extension (csr/create-csr key-pair ["example.com"] opts)))
+      {:must-staple false}
+      {})))
 
-(deftest must-staple-extension-excluded-when-not-configured
-  (testing "TLS Feature extension is NOT included when :must-staple false"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["test.example.com"] {:must-staple false})
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (not (bc-has-tls-feature-extension? bc-csr))
-          "CSR should NOT contain TLS Feature extension")))
-
-  (testing "TLS Feature extension is NOT included by default"
-    (let [kp (kg/generate :p256)
-          result (csr/create-csr kp ["test.example.com"])
-          bc-csr (bc-parse-csr (:csr-der result))]
-      (is (not (bc-has-tls-feature-extension? bc-csr))
-          "CSR should NOT contain TLS Feature extension by default"))))

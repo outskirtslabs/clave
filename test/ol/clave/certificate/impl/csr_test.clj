@@ -190,7 +190,8 @@
     ["ab--cd.example"]   [::errors/invalid-san "Reserved DNS label: \"--\" in positions 3 and 4"]
     ["999.1.1.1"]        [::errors/invalid-san "Top-level DNS label cannot be all digits"]
     ["1.2.3"]            [::errors/invalid-san "Top-level DNS label cannot be all digits"]
-    ["example.123"]      [::errors/invalid-san "Top-level DNS label cannot be all digits"]))
+    ["example.123"]      [::errors/invalid-san "Top-level DNS label cannot be all digits"]
+    ["2001:db8::1%eth0"] [::errors/invalid-ip "IP SANs cannot carry a scope zone"]))
 
 (defn csr-sans
   "Creates a CSR for `sans` and returns its SANs as [type value] pairs, both

@@ -130,10 +130,16 @@
   - If parse succeeds → IP SAN (IPv4 or IPv6)
   - If parse fails → DNS SAN (domain name)
 
-  Note: ip-string->bytes returns [bytes scope-id] or nil"
+  Note: ip-string->bytes returns [bytes scope-id] or nil. An IPv6 scope zone
+  (RFC 4007) is rejected: an iPAddress SAN holds only the address octets, so the
+  zone would be silently dropped."
   [san-str]
   (if-let [ip-result (parse-ip/ip-string->bytes san-str)]
-    (let [[ip-bytes _scope-id] ip-result]
+    (let [[ip-bytes scope-id] ip-result]
+      (when scope-id
+        (throw (errors/ex errors/invalid-ip
+                          "IP SANs cannot carry a scope zone"
+                          {::errors/ip san-str})))
       {:type :ip
        :value (normalize-ip-san san-str)
        :bytes ip-bytes})

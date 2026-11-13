@@ -1,4 +1,4 @@
-(ns ol.clave.impl.csr-test
+(ns ol.clave.certificate.impl.csr-test
   "Comprehensive test suite for PKCS#10 CSR generation."
   (:require
    [charred.api :as json]

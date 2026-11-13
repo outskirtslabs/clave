@@ -21,6 +21,11 @@ This project uses https://www.taoensso.com/break-versioning[*Break Versioning*].
 * Make post-issuance ARI fetching automatic and remove the automation-layer `:ari` configuration option.
 * Replace the vendored Babashka HTTP client and interceptor chain with `java.net.http`; `:http-client` now accepts a `java.net.http.HttpClient` directly.
 
+=== Fixed
+
+* Remove duplicate IP address SANs from generated CSRs. Equal IP addresses, including differently written IPv6 addresses, previously produced repeated SAN entries.
+** For example, `["2001:db8::1" "2001:DB8:0:0::1"]` produced two SANs, both `2001:db8:0:0:0:0:0:1`; it now produces one.
+
 == `v0.0.1` (2026-XX-XX)
 
 We haven't quite got here yet..

@@ -755,14 +755,14 @@
         (is (= 1 (count (get-in result [:details :sans]))))
         (is (= 1 (count bc-sans)) "Should deduplicate to 1 SAN")))
 
-    (testing "IP addresses are deduplicated"
+    (testing "IP addresses are deduplicated after normalization"
       (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["192.0.2.1" "example.com"])
-            bc-csr (bc-parse-csr (:csr-der result))
-            bc-sans (bc-get-sans bc-csr)]
-
-        (is (= 2 (count (get-in result [:details :sans]))))
-        (is (= 2 (count bc-sans)) "Should have 2 unique SANs")))
+            result (csr/create-csr kp ["192.0.2.1" "example.com" "192.0.2.1"
+                                       "2001:db8::1" "2001:DB8:0:0::1"])
+            bc-sans (bc-get-sans (bc-parse-csr (:csr-der result)))]
+        (is (= [[:ip "192.0.2.1"] [:dns "example.com"] [:ip "2001:db8:0:0:0:0:0:1"]]
+               (map (juxt :type :value) (get-in result [:details :sans]))))
+        (is (= [:ip :dns :ip] (map :type bc-sans)))))
 
     (testing "Unicode domains deduplicate after IDNA encoding"
       (let [kp (kg/generate :rsa2048)

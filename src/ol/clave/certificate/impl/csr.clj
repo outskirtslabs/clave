@@ -198,10 +198,19 @@
 
   - DNS: lowercase, IDNA encode, validate wildcards
   - IP: parse and normalize (IPv6 canonical form)
-  - Deduplicate: exact match after normalization"
+  - Deduplicate: same type and normalized value, keeping the first
+
+  Deduplication ignores `:bytes`: byte arrays compare by identity, so equal
+  IP SANs would never compare equal."
   [san-strings]
-  (let [normalized (map parse-san san-strings)]
-    (vec (distinct normalized))))
+  (first
+   (reduce (fn [[sans seen :as acc] san]
+             (let [k [(:type san) (:value san)]]
+               (if (contains? seen k)
+                 acc
+                 [(conj sans san) (conj seen k)])))
+           [[] #{}]
+           (map parse-san san-strings))))
 
 ;;; GeneralName Encoding
 

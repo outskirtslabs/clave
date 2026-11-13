@@ -4,7 +4,6 @@
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [ol.clave.acme.challenge :as challenge]
-   [ol.clave.acme.impl.http.impl :as http]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.automation.impl.decisions :as decisions]
@@ -19,27 +18,6 @@
 ;; Pre-configured EAB credentials from pebble-config.json
 (def eab-kid "test-kid-1")
 (def eab-mac-key "zWNDZM6eQGHWpSRTPal5eIUYFTu7EajVIoguysqZ9wG44nMEtx3MUAsUDkMTQ12W")
-
-(defn- wait-for-pebble-at
-  "Wait until Pebble responds at a specific URL.
-  Returns true if successful, false on timeout."
-  [url {:keys [timeout-ms interval-ms]
-        :or {timeout-ms 5000
-             interval-ms 50}}]
-  (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
-    (loop []
-      (let [resp (try
-                   (http/request
-                    {:client pebble/http-client-opts
-                     :uri url
-                     :method :get})
-                   (catch Exception _ nil))]
-        (cond
-          (and resp (<= 200 (:status resp) 299)) true
-          (>= (System/currentTimeMillis) deadline) false
-          :else (do
-                  (Thread/sleep interval-ms)
-                  (recur)))))))
 
 (deftest multiple-issuers-tried-in-order-on-failure
   (testing "System falls back to second issuer when first issuer rejects the domain"
@@ -65,10 +43,10 @@
                                                        "PEBBLE_VA_TLSPORT" (str (:tls-port ports-b))})]
       (try
         ;; Wait for both Pebble instances to be ready
-        (let [url-a (str "https://localhost:" (:listen-port ports-a) "/dir")
-              url-b (str "https://localhost:" (:listen-port ports-b) "/dir")]
-          (is (wait-for-pebble-at url-a {}) "Pebble A should start")
-          (is (wait-for-pebble-at url-b {}) "Pebble B should start"))
+        (binding [pebble/*pebble-ports* ports-a]
+          (pebble/throw-unless-ready (pebble/wait-for-pebble) pebble-a "pebble A"))
+        (binding [pebble/*pebble-ports* ports-b]
+          (pebble/throw-unless-ready (pebble/wait-for-pebble) pebble-b "pebble B"))
         ;; Step 3: Configure automation with issuers [Pebble A, Pebble B]
         (let [_issuer-key-a (config/issuer-key-from-url
                              (str "https://localhost:" (:listen-port ports-a) "/dir"))
@@ -166,7 +144,7 @@
       (try
         ;; Wait for Pebble to be ready
         (binding [pebble/*pebble-ports* ports]
-          (is (pebble/wait-for-pebble) "Pebble should start"))
+          (pebble/throw-unless-ready (pebble/wait-for-pebble) pebble-proc "pebble"))
         ;; Configure automation with EAB credentials
         (let [directory-url (str "https://localhost:" (:listen-port ports) "/dir")
               solver {:present (fn [_lease chall account-key]

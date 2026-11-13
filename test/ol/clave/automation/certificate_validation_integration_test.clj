@@ -1,7 +1,6 @@
 (ns ol.clave.automation.certificate-validation-integration-test
   "Integration tests for certificate validation: chain validation, expired certs, not-yet-valid."
   (:require
-   [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
@@ -43,17 +42,13 @@
             (is (vector? certs))
             (is (>= (count certs) 2) "Chain should include intermediate")
             (let [^X509Certificate leaf (first certs)
-                  ^X509Certificate issuer (second certs)
-                  cn (.getName (.getSubjectX500Principal leaf))
-                  sans (try
-                         (->> (.getSubjectAlternativeNames leaf)
-                              (filter #(= (first %) 2))
-                              (map second))
-                         (catch Exception _ []))]
-              (is (or (str/includes? cn domain) (some #(= % domain) sans)))
+                  ^X509Certificate issuer (second certs)]
+              (is (= [domain] (->> (.getSubjectAlternativeNames leaf)
+                                   (filter #(= 2 (first %)))
+                                   (map second))))
               (is (= (.getIssuerX500Principal leaf) (.getSubjectX500Principal issuer)))
-              (is (try (.verify leaf (.getPublicKey issuer)) true
-                       (catch Exception _ false))))))
+              ;; .verify throws, with the cause, unless the issuer signed the leaf
+              (is (nil? (.verify leaf (.getPublicKey issuer)))))))
         (finally
           (automation/stop system))))))
 

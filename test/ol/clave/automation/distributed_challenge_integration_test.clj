@@ -20,10 +20,12 @@
           issuer-key (config/issuer-key-from-url (pebble/uri))
           token-stored? (atom false)
           token-data (atom nil)
+          presented-key-auth (atom nil)
           solver {:present (fn [_lease chall account-key]
                              (let [token (::specs/token chall)
                                    key-auth (challenge/key-authorization chall account-key)
                                    storage-key (config/challenge-token-storage-key issuer-key domain)]
+                               (reset! presented-key-auth key-auth)
                                (when-let [data (storage/load test-util/*storage-impl* nil storage-key)]
                                  (reset! token-stored? true)
                                  (reset! token-data (read-string (String. ^bytes data "UTF-8"))))
@@ -49,11 +51,9 @@
             "Certificate should be obtained")
         (is @token-stored?
             "Challenge token should be stored before underlying present is called")
-        (when @token-data
-          (is (string? (:key-authorization @token-data))
-              "Key authorization should be stored")
-          (is (= domain (:identifier @token-data))
-              "Identifier should be stored"))
+        (is (= {:key-authorization @presented-key-auth :identifier domain}
+               (select-keys @token-data [:key-authorization :identifier]))
+            "Stored token data should match what the solver presented")
         (finally
           (automation/stop system))))))
 

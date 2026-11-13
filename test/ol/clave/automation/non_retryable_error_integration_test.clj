@@ -82,15 +82,10 @@
             ;; Step 6: Verify error details in event
             (when (seq failure-events)
               (let [event-data (:data (first failure-events))]
-                (is (= blocked-domain (:domain event-data))
-                    "Event should reference correct domain")
+                (is (= {:domain blocked-domain :reason :acme-error}
+                       (select-keys event-data [:domain :reason])))
                 (is (some? (:error event-data))
-                    "Event should include error message")
-                ;; The error reason should be :acme-error for 4xx responses
-                ;; or could be nil if reason wasn't captured
-                (when-let [reason (:reason event-data)]
-                  (is (= :acme-error reason)
-                      (str "Error reason should be :acme-error for 4xx response, got: " reason)))))
+                    "Event should include error message")))
 
             ;; Step 5: Verify no retry attempts
             ;; The solver should never be called because the order creation fails

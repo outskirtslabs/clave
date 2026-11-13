@@ -46,28 +46,17 @@
                                       ::specs/token "abc123"
                                       ::specs/status "pending"}]}
           preferred-challenges []
-          failed-challenges {}]
-      ;; Step 3: Trigger challenge selection (simulates obtain flow)
-      ;; Step 4: Verify error indicates no compatible solver
-      (is (thrown-with-msg?
-           clojure.lang.ExceptionInfo
-           #"No compatible challenge type"
-           (select-challenge authz solvers preferred-challenges failed-challenges))
-          "Should throw error when no compatible solver exists")
-      ;; Step 5: Verify error has clear details
-      (try
-        (select-challenge authz solvers preferred-challenges failed-challenges)
-        (is false "Should have thrown exception")
-        (catch clojure.lang.ExceptionInfo e
-          (let [data (ex-data e)]
-            (is (= ::errors/no-compatible-challenge (:type data))
-                "Error type should be no-compatible-challenge")
-            (is (= {:type "dns" :value "example.com"} (:identifier data))
-                "Error should include the identifier")
-            (is (= #{:http-01} (:available-types data))
-                "Error should show available challenge types from CA")
-            (is (= #{:dns-01} (:solver-types data))
-                "Error should show configured solver types")))))))
+          failed-challenges {}
+          ;; Steps 3-5: selection fails with an error that explains the mismatch
+          e (is (thrown-with-msg?
+                 clojure.lang.ExceptionInfo
+                 #"No compatible challenge type"
+                 (select-challenge authz solvers preferred-challenges failed-challenges)))]
+      (is (= {:type            ::errors/no-compatible-challenge
+              :identifier      {:type "dns" :value "example.com"}
+              :available-types #{:http-01}
+              :solver-types    #{:dns-01}}
+             (select-keys (ex-data e) [:type :identifier :available-types :solver-types]))))))
 
 (deftest wildcard-requires-dns01-solver
   ;; Wildcards can ONLY use DNS-01, so if we have HTTP-01 solver but wildcard domain,
@@ -89,23 +78,15 @@
                                       ::specs/token "def456"
                                       ::specs/status "pending"}]}
           preferred-challenges []
-          failed-challenges {}]
+          failed-challenges {}
+          e (is (thrown-with-msg?
+                 clojure.lang.ExceptionInfo
+                 #"Wildcard identifiers require dns-01 solver"
+                 (select-challenge authz solvers preferred-challenges failed-challenges)))]
       ;; Even though HTTP-01 is available and we have HTTP-01 solver,
       ;; wildcards REQUIRE dns-01 per RFC 8555
-      (is (thrown-with-msg?
-           clojure.lang.ExceptionInfo
-           #"Wildcard identifiers require dns-01 solver"
-           (select-challenge authz solvers preferred-challenges failed-challenges))
-          "Wildcard should fail without DNS-01 solver")
-      ;; Verify error details
-      (try
-        (select-challenge authz solvers preferred-challenges failed-challenges)
-        (catch clojure.lang.ExceptionInfo e
-          (let [data (ex-data e)]
-            (is (true? (:wildcard data))
-                "Error should indicate wildcard was requested")
-            (is (= #{:http-01} (:solver-types data))
-                "Error should show configured solver types")))))))
+      (is (= {:wildcard true :solver-types #{:http-01}}
+             (select-keys (ex-data e) [:wildcard :solver-types]))))))
 
 (deftest compatible-solver-is-selected
   ;; Verify that when a compatible solver exists, it's selected correctly
@@ -184,19 +165,12 @@
                                       ::specs/status "pending"}]}
           preferred-challenges []
           ;; Both challenge types have failed for this identifier
-          failed-challenges {"example.com" #{:http-01 :dns-01}}]
-      (is (thrown-with-msg?
-           clojure.lang.ExceptionInfo
-           #"No compatible challenge type"
-           (select-challenge authz solvers preferred-challenges failed-challenges))
-          "Should throw when all challenges have failed")
-      ;; Verify error includes failed types
-      (try
-        (select-challenge authz solvers preferred-challenges failed-challenges)
-        (catch clojure.lang.ExceptionInfo e
-          (let [data (ex-data e)]
-            (is (= #{:http-01 :dns-01} (:failed-types data))
-                "Error should show which challenge types failed")))))))
+          failed-challenges {"example.com" #{:http-01 :dns-01}}
+          e (is (thrown-with-msg?
+                 clojure.lang.ExceptionInfo
+                 #"No compatible challenge type"
+                 (select-challenge authz solvers preferred-challenges failed-challenges)))]
+      (is (= #{:http-01 :dns-01} (:failed-types (ex-data e)))))))
 
 (defn authorization
   [identifier challenge-types]

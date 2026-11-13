@@ -146,8 +146,6 @@
               system2 (automation/create-started config2)]
           (try
             (let [bundle (automation/lookup-cert system2 domain)]
-              (is (some? bundle))
-              (is (some? (:ocsp-staple bundle)))
               (is (= :good (:status (:ocsp-staple bundle)))))
             (finally
               (automation/stop system2)))))

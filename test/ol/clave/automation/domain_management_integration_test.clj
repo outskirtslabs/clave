@@ -38,23 +38,15 @@
                 domain-added-event (event-of events :domain-added)
                 cert-event (event-of events :certificate-obtained)]
             (is (some? domain-added-event) "Should receive :domain-added event")
-            (is (= :domain-added (:type domain-added-event))
-                "First event should be :domain-added")
             (is (= domain (get-in domain-added-event [:data :domain]))
                 "Event domain should match")
             ;; Verify event has timestamp
-            (is (some? (:timestamp domain-added-event))
-                "Event should have timestamp")
             (is (instance? Instant (:timestamp domain-added-event))
                 "Timestamp should be an Instant")
             (is (some? cert-event) "Should receive certificate event")
-            (is (= :certificate-obtained (:type cert-event))
-                "Event should be :certificate-obtained")
             (is (= domain (get-in cert-event [:data :domain]))
                 "Certificate event domain should match")
             ;; Verify event has timestamp
-            (is (some? (:timestamp cert-event))
-                "Certificate event should have timestamp")
             (is (instance? Instant (:timestamp cert-event))
                 "Certificate event timestamp should be an Instant")
             ;; Verify timestamps are in chronological order
@@ -66,10 +58,7 @@
                 certs (:certificate cert-bundle)
                 ^java.security.cert.X509Certificate first-cert (first certs)
                 ^java.security.PrivateKey private-key (:private-key cert-bundle)]
-            (is (some? cert-bundle) "Certificate should be in cache")
-            (is (= [domain] (:names cert-bundle)) "Certificate SANs should match")
-            (is (some? (:certificate cert-bundle)) "Bundle should have certificate")
-            (is (some? (:private-key cert-bundle)) "Bundle should have private key")
+            (is (= [domain] (:names cert-bundle)) "Certificate should be in cache with matching SANs")
             ;; Step 10: Verify certificate chain is valid
             (is (vector? certs) "Certificate chain should be a vector")
             (is (pos? (count certs)) "Certificate chain should not be empty")
@@ -129,8 +118,6 @@
                                                          :timeout-ms 2000})
                 removed-event (event-of events :domain-removed)]
             (is (some? removed-event) "Should receive :domain-removed event")
-            (is (= :domain-removed (:type removed-event))
-                "Event type should be :domain-removed")
             (is (= domain (get-in removed-event [:data :domain]))
                 "Event domain should match")
             (is (instance? Instant (:timestamp removed-event))
@@ -174,13 +161,9 @@
                 domain-added-event (event-of events :domain-added)
                 cert-event (event-of events :certificate-obtained)]
             (is (some? domain-added-event) "Should receive :domain-added event")
-            (is (= :domain-added (:type domain-added-event))
-                "First event should be :domain-added")
             (is (= domain (get-in domain-added-event [:data :domain]))
                 "Event domain should match")
             (is (some? cert-event) "Should receive certificate event")
-            (is (= :certificate-obtained (:type cert-event))
-                "Event should be :certificate-obtained")
             (is (= domain (get-in cert-event [:data :domain]))
                 "Certificate event domain should match"))
           ;; Verify certificate is in cache via lookup-cert
@@ -188,10 +171,7 @@
                 certs (:certificate cert-bundle)
                 ^java.security.cert.X509Certificate first-cert (first certs)
                 ^java.security.PrivateKey private-key (:private-key cert-bundle)]
-            (is (some? cert-bundle) "Certificate should be in cache")
-            (is (= [domain] (:names cert-bundle)) "Certificate SANs should match")
-            (is (some? (:certificate cert-bundle)) "Bundle should have certificate")
-            (is (some? (:private-key cert-bundle)) "Bundle should have private key")
+            (is (= [domain] (:names cert-bundle)) "Certificate should be in cache with matching SANs")
             ;; Verify certificate chain is valid
             (is (vector? certs) "Certificate chain should be a vector")
             (is (pos? (count certs)) "Certificate chain should not be empty")

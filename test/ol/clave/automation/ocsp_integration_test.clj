@@ -2,14 +2,12 @@
   "Integration tests for OCSP functionality."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.impl.ocsp-harness :as ocsp-harness]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage]
    [ol.clave.storage.file :as file-storage])
   (:import
@@ -23,16 +21,6 @@
 
 (defn- has-event? [events type]
   (some #(= type (:type %)) events))
-
-(defn- make-http01-solver []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- make-config
   ([storage] (make-config storage nil))
@@ -105,10 +93,9 @@
 (deftest ocsp-auto-fetch-test
   (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
         domain "autofetch.localhost"
-        solver (make-http01-solver)
         _ (ocsp-harness/clear-ocsp-responses!)
         _ (ocsp-harness/set-ocsp-response! "*" :good)
-        system (automation/create-started (make-config storage solver))]
+        system (automation/create-started (make-config storage pebble/http01-solver))]
     (try
       (let [queue (automation/subscribe-events system)]
         (testing "OCSP staple fetched after certificate obtain"
@@ -138,10 +125,9 @@
   (let [storage-dir (test-util/temp-storage-dir)
         storage (file-storage/file-storage {:root storage-dir})
         domain "persist.localhost"
-        solver (make-http01-solver)
         _ (ocsp-harness/clear-ocsp-responses!)
         _ (ocsp-harness/set-ocsp-response! "*" :good)
-        config (make-config storage solver)
+        config (make-config storage pebble/http01-solver)
         system1 (automation/create-started config)]
     (try
       (testing "OCSP staple persisted to storage"
@@ -177,10 +163,9 @@
 (deftest ocsp-revocation-test
   (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
         domain "revoke.localhost"
-        solver (make-http01-solver)
         _ (ocsp-harness/clear-ocsp-responses!)
         _ (ocsp-harness/set-ocsp-response! "*" :good)
-        system (automation/create-started (make-config storage solver))]
+        system (automation/create-started (make-config storage pebble/http01-solver))]
     (try
       (let [queue (automation/subscribe-events system)]
         (automation/manage-domains system [domain])

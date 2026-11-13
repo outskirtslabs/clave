@@ -5,29 +5,15 @@
   Tests run against Pebble ACME test server."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.impl.pebble-harness :as pebble]
-   [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs])
+   [ol.clave.impl.test-util :as test-util])
   (:import
    [java.util.concurrent TimeUnit]))
 
 ;; Use :each to give each test a fresh Pebble instance with clean state.
 (use-fixtures :each test-util/storage-fixture pebble/pebble-challenge-fixture)
-
-(defn- make-http01-solver
-  "Create an HTTP-01 solver that uses the pebble challenge test server."
-  []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- collect-events-until
   "Collect events from queue until predicate returns true or timeout.
@@ -44,10 +30,9 @@
 (deftest adapter-integration-pattern-with-certificate-lookup-and-events
   (testing "Adapter consumes events and uses lookup-cert for TLS handshakes"
     (let [domain "localhost"
-          solver (make-http01-solver)
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try

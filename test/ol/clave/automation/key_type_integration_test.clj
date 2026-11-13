@@ -2,11 +2,9 @@
   "Integration tests for key type variations in certificate issuance."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.impl.pebble-harness :as pebble]
-   [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs])
+   [ol.clave.impl.test-util :as test-util])
   (:import
    [java.security.interfaces ECPrivateKey RSAPrivateKey]
    [java.security.spec ECParameterSpec]
@@ -14,18 +12,6 @@
 
 (use-fixtures :each test-util/storage-fixture)
 (use-fixtures :once pebble/pebble-challenge-fixture)
-
-(defn- create-solver
-  "Creates an HTTP-01 solver for pebble challenge test server."
-  []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- get-ec-curve-size
   "Returns the bit size of an EC private key's curve.
@@ -44,10 +30,9 @@
   Returns the certificate bundle or nil if the operation failed."
   [key-type domain-suffix]
   (let [domain (str "keytype-" (name key-type) "-" domain-suffix ".localhost")
-        solver (create-solver)
         config {:storage test-util/*storage-impl*
                 :issuers [{:directory-url (pebble/uri)}]
-                :solvers {:http-01 solver}
+                :solvers {:http-01 pebble/http01-solver}
                 :http-client pebble/http-client-opts
                 :key-type key-type}
         system (automation/create-started config)]

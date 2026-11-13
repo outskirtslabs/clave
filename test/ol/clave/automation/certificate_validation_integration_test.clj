@@ -3,12 +3,10 @@
   (:require
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage.file :as file-storage])
   (:import
    [java.security.cert X509Certificate]
@@ -16,16 +14,6 @@
    [java.time.temporal ChronoUnit]))
 
 (use-fixtures :once pebble/pebble-challenge-fixture)
-
-(defn- make-http01-solver []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- make-config
   ([storage] (make-config storage nil))
@@ -43,8 +31,7 @@
   (testing "chain includes leaf and intermediate certificates"
     (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
           domain "chain.localhost"
-          solver (make-http01-solver)
-          system (automation/create-started (make-config storage solver))]
+          system (automation/create-started (make-config storage pebble/http01-solver))]
       (try
         (let [queue (automation/subscribe-events system)]
           (automation/manage-domains system [domain])
@@ -72,8 +59,7 @@
 
 (deftest expired-certificate-test
   (let [issuer-key (config/issuer-key-from-url (pebble/uri))
-        now (Instant/now)
-        solver (make-http01-solver)]
+        now (Instant/now)]
 
     (testing "expired managed cert triggers automatic renewal"
       (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
@@ -83,7 +69,7 @@
                   (.minus now 90 ChronoUnit/DAYS)
                   (.minus now 1 ChronoUnit/DAYS))]
         (test-util/store-test-cert! storage issuer-key domain cert {:managed true})
-        (let [system (automation/create-started (make-config storage solver))]
+        (let [system (automation/create-started (make-config storage pebble/http01-solver))]
           (try
             (let [queue (automation/subscribe-events system)
                   events (test-util/wait-for-events queue {:expected #{:certificate-renewed}

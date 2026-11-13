@@ -5,13 +5,11 @@
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [ol.clave.acme.account :as account]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.crypto.impl.core :as crypto]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage])
   (:import
    [java.util.concurrent TimeUnit]))
@@ -40,17 +38,9 @@
           _ (store-account-keypair! test-util/*storage-impl* issuer-key pre-existing-keypair)
           _ (is (storage/exists? test-util/*storage-impl* nil (config/account-private-key-storage-key issuer-key))
                 "Pre-existing account key should be in storage")
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           ;; Start automation system - will load the pre-existing key and auto-create account
           system (automation/create-started config)]

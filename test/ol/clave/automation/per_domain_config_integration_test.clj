@@ -3,11 +3,9 @@
   Tests config-fn returning different key types per domain."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.impl.pebble-harness :as pebble]
-   [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs])
+   [ol.clave.impl.test-util :as test-util])
   (:import
    [java.security.interfaces ECPrivateKey RSAPrivateKey]
    [java.util.concurrent TimeUnit]))
@@ -25,17 +23,9 @@
                         (= domain domain-a) {:key-type :p256}
                         (= domain domain-b) {:key-type :rsa2048}
                         :else nil))
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts
                   :config-fn config-fn
                   ;; Default key type if config-fn returns nil

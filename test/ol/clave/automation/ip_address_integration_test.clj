@@ -3,11 +3,9 @@
   Tests RFC 8555 IP identifier support via HTTP-01 challenge."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.impl.pebble-harness :as pebble]
-   [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs])
+   [ol.clave.impl.test-util :as test-util])
   (:import
    [java.util.concurrent TimeUnit]))
 
@@ -18,17 +16,9 @@
   (testing "IP address certificate issued via HTTP-01"
           ;; Use 127.0.0.1 since Pebble's challenge server listens there
     (let [ip-address "127.0.0.1"
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try

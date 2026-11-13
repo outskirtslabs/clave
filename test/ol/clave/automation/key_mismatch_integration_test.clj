@@ -3,13 +3,11 @@
   Tests run against Pebble ACME test server."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.certificate.impl.keygen :as keygen]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage])
   (:import
    [java.util.concurrent TimeUnit]))
@@ -17,25 +15,12 @@
 ;; Use :each to give each test a fresh Pebble instance with clean state.
 (use-fixtures :each test-util/storage-fixture pebble/pebble-challenge-fixture)
 
-(defn- make-http01-solver
-  "Create an HTTP-01 solver that uses Pebble's challenge test server."
-  []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
-
 (deftest certificate-with-mismatched-key-is-rejected
   (testing "Certificate with non-matching private key is detected on load"
     (let [domain "localhost"
-          solver (make-http01-solver)
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           ;; Step 1: Obtain a valid certificate first
           system1 (automation/create-started config)]

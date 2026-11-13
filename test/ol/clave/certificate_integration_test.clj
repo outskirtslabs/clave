@@ -88,20 +88,12 @@
 
 (deftest http01-happy-path-test
   (testing "obtain-certificate completes HTTP-01 challenge workflow"
-    (let [solver {:present (fn [_lease challenge account-key]
-                             (let [token (::specs/token challenge)
-                                   key-auth (challenge/key-authorization challenge account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _challenge state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
-          [_session result] (clave/obtain
+    (let [[_session result] (clave/obtain
                              (lease/background)
                              (util/fresh-session)
                              [(order/create-identifier :dns "localhost")]
                              (clave/keypair)
-                             {:http-01 solver}
+                             {:http-01 pebble/http01-solver}
                              {})]
       (is (= "valid" (::specs/status (:order result))))
       (is (str/includes? (-> result :certificates first :chain-pem) "BEGIN CERTIFICATE")))))
@@ -149,21 +141,13 @@
 
 (deftest multi-domain-test
   (testing "obtain-certificate handles multiple domains in single order"
-    (let [solver {:present (fn [_lease challenge account-key]
-                             (let [token (::specs/token challenge)
-                                   key-auth (challenge/key-authorization challenge account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _challenge state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
-          [_session result] (clave/obtain
+    (let [[_session result] (clave/obtain
                              (lease/background)
                              (util/fresh-session)
                              [(order/create-identifier :dns "localhost")
                               (order/create-identifier :dns "127.0.0.1.nip.io")]
                              (clave/keypair)
-                             {:http-01 solver}
+                             {:http-01 pebble/http01-solver}
                              {})]
       (is (= "valid" (::specs/status (:order result))))
       (is (str/includes? (-> result :certificates first :chain-pem) "BEGIN CERTIFICATE")))))

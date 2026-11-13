@@ -2,8 +2,10 @@
   (:require
    [babashka.process :as p]
    [clojure.java.io :as io]
+   [ol.clave.acme.challenge :as challenge]
    [ol.clave.acme.impl.http.impl :as http]
-   [ol.clave.crypto.impl.json :as json])
+   [ol.clave.crypto.impl.json :as json]
+   [ol.clave.specs :as specs])
   (:import
    [java.net ServerSocket]
    [java.net.http HttpClient HttpClient$Redirect]
@@ -235,6 +237,16 @@
   "Remove a HTTP-01 challenge response from the test server."
   [token]
   (challtestsrv-post "/del-http01" {:token token}))
+
+(def http01-solver
+  "HTTP-01 solver that serves key authorizations from the challenge test server."
+  {:present (fn [_lease chall account-key]
+              (let [token (::specs/token chall)]
+                (challtestsrv-add-http01 token (challenge/key-authorization chall account-key))
+                {:token token}))
+   :cleanup (fn [_lease _chall state]
+              (challtestsrv-del-http01 (:token state))
+              nil)})
 
 (defn challtestsrv-set-txt
   "Set a DNS TXT record for DNS-01 challenges."

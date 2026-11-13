@@ -1,7 +1,6 @@
 (ns ol.clave.automation.revocation-integration-test
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.acme.commands :as commands]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
@@ -9,7 +8,6 @@
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
    [ol.clave.lease :as lease]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage]
    [ol.clave.storage.file :as file-storage]))
 
@@ -39,16 +37,6 @@
 
 (use-fixtures :once pebble/pebble-challenge-fixture commands-fixture)
 
-(defn- make-http01-solver []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
-
 (defn- make-config [storage solver]
   {:storage storage
    :issuers [{:directory-url (pebble/uri)}]
@@ -75,9 +63,8 @@
     bundle))
 
 (deftest automation-revocation-test
-  (let [solver (make-http01-solver)
-        storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
-        system (automation/create-started (make-config storage solver))
+  (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
+        system (automation/create-started (make-config storage pebble/http01-solver))
         queue (automation/subscribe-events system)]
     (try
       (let [first-revoked?

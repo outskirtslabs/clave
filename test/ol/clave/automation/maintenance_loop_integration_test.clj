@@ -2,30 +2,18 @@
   "Integration tests for maintenance loop: automatic renewal, error handling."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.automation.impl.system :as system]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage.file :as file-storage])
   (:import
    [java.time Instant]
    [java.time.temporal ChronoUnit]))
 
 (use-fixtures :once pebble/pebble-challenge-fixture)
-
-(defn- make-solver []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- wait-for-renewed-domain [system domain now timeout-ms]
   (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
@@ -55,7 +43,7 @@
         (let [t0 (System/currentTimeMillis)
               system (automation/create {:storage storage
                                          :issuers [{:directory-url (pebble/uri)}]
-                                         :solvers {:http-01 (make-solver)}
+                                         :solvers {:http-01 pebble/http01-solver}
                                          :http-client pebble/http-client-opts})
               queue (automation/subscribe-events system)]
           (automation/start system)
@@ -87,7 +75,7 @@
         (binding [decisions/*renewal-threshold* 1.01]
           (let [system (automation/create-started {:storage storage
                                                    :issuers [{:directory-url (pebble/uri)}]
-                                                   :solvers {:http-01 (make-solver)}
+                                                   :solvers {:http-01 pebble/http01-solver}
                                                    :http-client pebble/http-client-opts
                                                    :config-fn config-fn})]
             (try
@@ -129,7 +117,7 @@
                 decisions/*renewal-threshold* 1.01]
         (let [system (automation/create-started {:storage storage
                                                  :issuers [{:directory-url (pebble/uri)}]
-                                                 :solvers {:http-01 (make-solver)}
+                                                 :solvers {:http-01 pebble/http01-solver}
                                                  :http-client pebble/http-client-opts
                                                  :config-fn config-fn})]
           (try
@@ -172,7 +160,7 @@
                                   {:managed true})
       (let [system (automation/create-started {:storage storage
                                                :issuers [{:directory-url (pebble/uri)}]
-                                               :solvers {:http-01 (make-solver)}
+                                               :solvers {:http-01 pebble/http01-solver}
                                                :http-client pebble/http-client-opts})]
         (try
           (is (some? (automation/lookup-cert system d-valid)))

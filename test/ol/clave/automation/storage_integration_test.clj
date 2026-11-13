@@ -3,13 +3,11 @@
   Tests run against Pebble ACME test server."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.cache :as cache]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage])
   (:import
    [java.nio.file Files Paths]
@@ -39,17 +37,9 @@
       (println "Skipping file permissions test - POSIX not supported on this platform")
       (let [domain "localhost"
             issuer-key (config/issuer-key-from-url (pebble/uri))
-            solver {:present (fn [_lease chall account-key]
-                               (let [token (::specs/token chall)
-                                     key-auth (challenge/key-authorization chall account-key)]
-                                 (pebble/challtestsrv-add-http01 token key-auth)
-                                 {:token token}))
-                    :cleanup (fn [_lease _chall state]
-                               (pebble/challtestsrv-del-http01 (:token state))
-                               nil)}
             config {:storage test-util/*storage-impl*
                     :issuers [{:directory-url (pebble/uri)}]
-                    :solvers {:http-01 solver}
+                    :solvers {:http-01 pebble/http01-solver}
                     :http-client pebble/http-client-opts}
             system (automation/create-started config)]
         (try
@@ -88,17 +78,9 @@
   (testing "Storage fallback only triggers when cache is at 90%+ capacity"
     (let [domain       "localhost"
           issuer-key   (config/issuer-key-from-url (pebble/uri))
-          solver       {:present (fn [_lease chall account-key]
-                                   (let [token    (::specs/token chall)
-                                         key-auth (challenge/key-authorization chall account-key)]
-                                     (pebble/challtestsrv-add-http01 token key-auth)
-                                     {:token token}))
-                        :cleanup (fn [_lease _chall state]
-                                   (pebble/challtestsrv-del-http01 (:token state))
-                                   nil)}
           config       {:storage        test-util/*storage-impl*
                         :issuers        [{:directory-url (pebble/uri)}]
-                        :solvers        {:http-01 solver}
+                        :solvers        {:http-01 pebble/http01-solver}
                         :http-client    pebble/http-client-opts
                         :cache-capacity 10}
           system       (automation/create-started config)]

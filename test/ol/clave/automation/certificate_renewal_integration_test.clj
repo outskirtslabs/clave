@@ -2,12 +2,10 @@
   "Integration tests for certificate renewal: automatic renewal, force renewal."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.impl.pebble-harness :as pebble]
-   [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs])
+   [ol.clave.impl.test-util :as test-util])
   (:import
    [java.util.concurrent TimeUnit]))
 
@@ -17,17 +15,9 @@
 (deftest certificate-renewal-happens-before-expiration
   (testing "Certificate renewal is triggered when threshold is reached"
     (let [domain "renewal-threshold.localhost"
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try
@@ -81,17 +71,9 @@
   (testing "renew-managed forces renewal of all certificates"
           ;; Use unique domains to avoid conflicts with other tests using "localhost"
     (let [domains ["renew-test-a.localhost" "renew-test-b.localhost"]
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try

@@ -2,31 +2,17 @@
   "Integration tests for certificate in cache but missing from storage."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.automation.impl.system :as system]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage])
   (:import
    [java.util.concurrent TimeUnit]))
 
 (use-fixtures :each test-util/storage-fixture)
 (use-fixtures :once pebble/pebble-challenge-fixture)
-
-(defn- make-http01-solver
-  "Create an HTTP-01 solver that uses Pebble's challenge test server."
-  []
-  {:present (fn [_lease chall account-key]
-              (let [token (::specs/token chall)
-                    key-auth (challenge/key-authorization chall account-key)]
-                (pebble/challtestsrv-add-http01 token key-auth)
-                {:token token}))
-   :cleanup (fn [_lease _chall state]
-              (pebble/challtestsrv-del-http01 (:token state))
-              nil)})
 
 (defn- drain-queue
   "Drain all pending events from the queue."
@@ -51,11 +37,10 @@
 (deftest certificate-in-cache-but-missing-from-storage-triggers-re-obtain
   (testing "Certificate in cache but deleted from storage triggers re-obtain on maintenance"
     (let [domain "localhost"
-          solver (make-http01-solver)
           ;; Disable OCSP to avoid stale events from OCSP fetch failures
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts
                   :ocsp {:enabled false}}
           system (automation/create-started config)

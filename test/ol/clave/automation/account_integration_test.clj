@@ -2,13 +2,11 @@
   "Integration tests for ACME account management: creation, persistence, ToS acceptance."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
    [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util]
-   [ol.clave.specs :as specs]
    [ol.clave.storage :as storage]))
 
 (use-fixtures :each test-util/storage-fixture)
@@ -18,17 +16,9 @@
   (testing "Account is created and persisted on first certificate request"
     (let [domain "acct-create.localhost"
           issuer-key (config/issuer-key-from-url (pebble/uri))
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try
@@ -54,17 +44,9 @@
   (testing "Account key is reused after system restart"
     (let [domain "acct-reuse.localhost"
           issuer-key (config/issuer-key-from-url (pebble/uri))
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}]
       ;; First run: obtain certificate (creates account)
       (let [system1 (automation/create-started config)
@@ -100,20 +82,12 @@
   (testing "Terms of Service acceptance is implicit when issuer is configured"
     (let [domain "acct-tos.localhost"
           issuer-key (config/issuer-key-from-url (pebble/uri))
-          solver {:present (fn [_lease chall account-key]
-                             (let [token (::specs/token chall)
-                                   key-auth (challenge/key-authorization chall account-key)]
-                               (pebble/challtestsrv-add-http01 token key-auth)
-                               {:token token}))
-                  :cleanup (fn [_lease _chall state]
-                             (pebble/challtestsrv-del-http01 (:token state))
-                             nil)}
           ;; Configure automation with issuer - NO explicit ToS agreement
           ;; ToS acceptance should be implicit when you configure an issuer
           config {:storage test-util/*storage-impl*
                   :issuers [{:directory-url (pebble/uri)
                              :email "test@example.com"}]
-                  :solvers {:http-01 solver}
+                  :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           system (automation/create-started config)]
       (try

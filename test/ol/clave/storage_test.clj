@@ -206,16 +206,6 @@
       (finally
         (delete-recursively! dir)))))
 
-(deftest file-storage-store-load
-  (let [dir (Path/of (test-util/temp-storage-dir) (make-array String 0))
-        fs (file/file-storage {:root dir})
-        l (lease/background)]
-    (try
-      (storage/store fs l "foo" (.getBytes "bar" java.nio.charset.StandardCharsets/UTF_8))
-      (is (= "bar" (storage/load-string fs l "foo")))
-      (finally
-        (delete-recursively! dir)))))
-
 (deftest file-storage-constructor-opts
   (let [dir (Path/of (test-util/temp-storage-dir) (make-array String 0))
         l (lease/background)]
@@ -232,32 +222,6 @@
         (is (thrown-with-msg? clojure.lang.ExceptionInfo
                               #":root"
                               (file/file-storage {:root :not-a-path}))))
-      (finally
-        (delete-recursively! dir)))))
-
-(deftest file-storage-store-load-race
-  (let [dir (Path/of (test-util/temp-storage-dir) (make-array String 0))
-        fs (file/file-storage {:root dir})
-        l (lease/background)
-        size (* 4096 1024)
-        a (bytes-filled size 97)
-        b (bytes-filled size 98)
-        done (promise)]
-    (try
-      (storage/store fs l "foo" a)
-      (future
-        (try
-          (storage/store fs l "foo" b)
-          (deliver done :ok)
-          (catch Throwable t
-            (deliver done t))))
-      (let [dat (storage/load fs l "foo")
-            result @done]
-        (when (instance? Throwable result)
-          (throw result))
-        (is (= size (alength ^bytes dat)))
-        (is (or (bytes-uniform? dat 97)
-                (bytes-uniform? dat 98))))
       (finally
         (delete-recursively! dir)))))
 

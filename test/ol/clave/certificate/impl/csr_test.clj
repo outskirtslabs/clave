@@ -73,7 +73,7 @@
   (let [attr (first (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest))]
     (Extensions/getInstance (.getObjectAt (.getAttrValues attr) 0))))
 
-(defn bc-get-sans
+(defn bc-sans
   "Extract all SANs from a BouncyCastle PKCS10CertificationRequest.
 
   Returns a vector of {:type :dns/:ip :value string} maps. IP values use
@@ -93,7 +93,7 @@
                         (.getOctets (ASN1OctetString/getInstance (.getName gn)))))}))
           names)))
 
-(defn bc-get-signature-algorithm-oid
+(defn bc-signature-oid
   "Extract signature algorithm OID from BouncyCastle PKCS10CertificationRequest.
 
   Returns OID as string, e.g., '1.2.840.113549.1.1.11' for SHA256withRSA."
@@ -108,8 +108,6 @@
   [^PKCS10CertificationRequest csr public-key]
   (.isSignatureValid csr (.build (JcaContentVerifierProviderBuilder.) ^PublicKey public-key)))
 
- ; unused bits
-
 ;; -------------------------
 ;; Key Type Tests
 ;; -------------------------
@@ -120,7 +118,7 @@
   (let [result (csr/create-csr key-pair ["example.com"])
         bc-csr (bc-parse-csr (:csr-der result))]
     {:algorithm        (:algorithm result)
-     :signature-oid    (bc-get-signature-algorithm-oid bc-csr)
+     :signature-oid    (bc-signature-oid bc-csr)
      :signature-valid? (bc-signature-valid? bc-csr (.getPublic key-pair))}))
 
 (deftest key-type-test
@@ -186,7 +184,7 @@
   [sans]
   (let [result (csr/create-csr key-pair sans)]
     {:details (mapv (juxt :type :value) (get-in result [:details :sans]))
-     :encoded (mapv (juxt :type :value) (bc-get-sans (bc-parse-csr (:csr-der result))))}))
+     :encoded (mapv (juxt :type :value) (bc-sans (bc-parse-csr (:csr-der result))))}))
 
 (deftest san-normalization-test
   (are [sans expected] (= {:details expected :encoded expected} (csr-sans sans))

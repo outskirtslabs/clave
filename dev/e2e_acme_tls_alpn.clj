@@ -30,15 +30,8 @@
     (.getLocalPort socket)))
 
 (defn- create-pebble-config [tls-port]
-  (let [config {"pebble" {"listenAddress" "0.0.0.0:14000"
-                          "managementListenAddress" "0.0.0.0:15000"
-                          "certificate" "test/fixtures/certs/localhost/cert.pem"
-                          "privateKey" "test/fixtures/certs/localhost/key.pem"
-                          "httpPort" 5002
-                          "tlsPort" tls-port
-                          "ocspResponderURL" ""
-                          "externalAccountBindingRequired" false
-                          "retryAfter" {"authz" 3 "order" 5}}}
+  (let [config   (-> (json/read-str (slurp "test/fixtures/pebble-config.json"))
+                     (assoc-in [:pebble :tlsPort] tls-port))
         tmp-file (java.io.File/createTempFile "pebble-config" ".json")]
     (spit tmp-file (json/write-str config))
     (.getAbsolutePath tmp-file)))

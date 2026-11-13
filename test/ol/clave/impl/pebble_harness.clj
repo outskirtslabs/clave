@@ -32,28 +32,12 @@
           (.build)))))
 
 (def default-pebble-config
-  "Default Pebble configuration as EDN.
-  Converted from test/fixtures/pebble-config.json.
+  "Pebble's test configuration, read from test/fixtures/pebble-config.json.
 
-  Defines a single profile on purpose: Pebble picks a random profile for
-  orders that do not request one, so a second profile would make
+  The fixture defines a single profile on purpose: Pebble picks a random
+  profile for orders that do not request one, so a second profile would make
   certificate lifetimes nondeterministic."
-  {:pebble
-   {:listenAddress                   "0.0.0.0:14000"
-    :managementListenAddress         "0.0.0.0:15000"
-    :certificate                     "test/fixtures/certs/localhost/cert.pem"
-    :privateKey                      "test/fixtures/certs/localhost/key.pem"
-    :httpPort                        5002
-    :tlsPort                         5001
-    :ocspResponderURL                ""
-    :externalAccountBindingRequired  false
-    :externalAccountMACKeys          {"test-kid-1" "zWNDZM6eQGHWpSRTPal5eIUYFTu7EajVIoguysqZ9wG44nMEtx3MUAsUDkMTQ12W"
-                                      "test-kid-2" "b10lLJs8l1GPIzsLP0s6pMt8O0XVGnfTaCeROxQM0BIt2XrJMDHJZBM5NuQmQJQH"}
-    :domainBlocklist                 ["blocked-domain.example"]
-    :retryAfter                      {:authz 3 :order 5}
-    :keyAlgorithm                    "ecdsa"
-    :profiles                        {:default {:description    "The profile you know and love"
-                                                :validityPeriod 7776000}}}})
+  (json/read-str (slurp "test/fixtures/pebble-config.json")))
 
 (defn- deep-merge
   "Recursively merges maps."

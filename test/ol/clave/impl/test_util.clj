@@ -122,9 +122,10 @@
           (let [[session order] (commands/get-order lease session order)]
             (recur session order)))))))
 
-(defn issue-certificate
-  "Issue a certificate for localhost using the given session.
-  Returns [session certificate cert-keypair].
+(defn issue-certificate*
+  "Issue a certificate for localhost with the step-by-step ACME commands.
+  Returns [session cert-result cert-keypair], where cert-result is what
+  `commands/get-certificate` returns.
 
   Uses a background lease for all operations."
   [session]
@@ -148,10 +149,15 @@
         [session order] (commands/finalize-order bg-lease session order csr-data)
         session (commands/set-polling session {:interval-ms 500})
         [session order] (commands/poll-order bg-lease session (order/url order))
-        [session cert-result] (commands/get-certificate bg-lease session (order/certificate-url order))
-        cert-chain (:preferred cert-result)
-        certs (::specs/certificates cert-chain)]
-    [session (first certs) cert-keypair]))
+        [session cert-result] (commands/get-certificate bg-lease session (order/certificate-url order))]
+    [session cert-result cert-keypair]))
+
+(defn issue-certificate
+  "Like [[issue-certificate*]], but returns [session certificate cert-keypair]
+  with the leaf certificate of the preferred chain."
+  [session]
+  (let [[session cert-result cert-keypair] (issue-certificate* session)]
+    [session (first (::specs/certificates (:preferred cert-result))) cert-keypair]))
 
 ;; =============================================================================
 ;; Test Certificate Generation (for testing with specific dates)

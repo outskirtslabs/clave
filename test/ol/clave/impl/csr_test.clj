@@ -7,7 +7,8 @@
    [clojure.test :refer [are deftest is testing]]
    [ol.clave.certificate.impl.csr :as csr]
    [ol.clave.certificate.impl.keygen :as kg]
-   [ol.clave.crypto.impl.der :as der])
+   [ol.clave.crypto.impl.der :as der]
+   [ol.clave.errors :as errors])
   (:import
    [java.net InetAddress]
    [java.security KeyPairGenerator PublicKey]
@@ -284,20 +285,27 @@
 ;; SAN Tests
 ;; -------------------------
 
-(deftest test-san-validation
-  (testing "Invalid DNS SANs - multiple wildcards"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"Multiple wildcards"
-         (csr/create-csr (kg/generate :rsa2048)
-                         ["*.*.example.com"]))))
+(defn rejection
+  "Returns [error-type message] for the error `create-csr` throws for `sans`,
+  or nil when it accepts them."
+  [sans]
+  (try
+    (csr/create-csr key-pair sans)
+    nil
+    (catch clojure.lang.ExceptionInfo e
+      [(:type (ex-data e)) (ex-message e)])))
 
-  (testing "Invalid DNS SANs - empty label (caught by IDNA)"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"Invalid IDNA domain"
-         (csr/create-csr (kg/generate :rsa2048)
-                         ["example..com"])))))
+(deftest san-rejection-test
+  (are [sans error] (= error (rejection sans))
+    []                   [::errors/invalid-san "SANs cannot be empty"]
+    ["*.*.example.com"]  [::errors/invalid-san "Multiple wildcards not allowed"]
+    ["*.ex*ample.com"]   [::errors/invalid-san "Multiple wildcards not allowed"]
+    ["*example.com"]     [::errors/invalid-san "Wildcard must be first label with dot separator"]
+    ["foo*.example.com"] [::errors/invalid-san "Wildcard must be first label with dot separator"]
+    ["example.*.com"]    [::errors/invalid-san "Wildcard must be first label with dot separator"]
+    ["example..com"]     [::errors/invalid-idna "Invalid IDNA domain: example..com"]
+    ["exa_mple.com"]     [::errors/invalid-idna "Invalid IDNA domain: exa_mple.com"]
+    ["-example.com"]     [::errors/invalid-idna "Invalid IDNA domain: -example.com"]))
 
 (defn csr-sans
   "Creates a CSR for `sans` and returns its SANs as [type value] pairs, both
@@ -339,21 +347,6 @@
 
     ["192.0.2.1" "example.com" "192.0.2.1" "2001:db8::1" "2001:DB8:0:0::1"]
     [[:ip "192.0.2.1"] [:dns "example.com"] [:ip "2001:db8:0:0:0:0:0:1"]]))
-
-(deftest test-wildcard-validation
-  (testing "Invalid multi-label wildcards"
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["*.*.example.com"])))
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["*example.com"])))
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["foo*.example.com"]))))
-
-  (testing "Wildcard at wrong position"
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["example.*.com"]))))
-
-  (testing "Wildcard in IP address - treated as DNS with multiple wildcards"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"Multiple wildcards"
-         (csr/create-csr (kg/generate :rsa2048) ["*.*.*.*"])))))
 
 ;; -------------------------
 ;; Base64URL Output Tests
@@ -423,23 +416,6 @@
       (is (string? (:csr-b64url result)))
       (is (keyword? (:algorithm result)))
       (is (map? (:details result))))))
-
-;; -------------------------
-;; Error Handling Tests
-;; -------------------------
-
-(deftest test-error-handling
-  (testing "Empty SAN list"
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) []))))
-
-  (testing "Invalid wildcard placement"
-    (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["example.*.com"]))))
-
-  (testing "Wildcard in IP - treated as DNS with multiple wildcards"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"Multiple wildcards"
-         (csr/create-csr (kg/generate :rsa2048) ["*.*.*.*"])))))
 
 ;; -------------------------
 ;; CFSSL Verification Tests

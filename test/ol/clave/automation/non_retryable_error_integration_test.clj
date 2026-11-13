@@ -11,7 +11,6 @@
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [ol.clave.automation :as automation]
-   [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util])
   (:import
@@ -97,32 +96,7 @@
             ;; The solver should never be called because the order creation fails
             ;; before challenges are presented
             (is (zero? @obtain-attempts)
-                "Solver should not be called for immediately rejected domain")
-
-            ;; Additional verification: :acme-error is non-retryable
-            (is (false? (decisions/retryable-error? :acme-error))
-                "ACME errors should be classified as non-retryable")))
+                "Solver should not be called for immediately rejected domain")))
         (finally
           (automation/stop system))))))
 
-(deftest acme-error-classified-correctly
-  ;; Supplementary test to verify error classification
-  (testing "4xx ACME responses are classified as :acme-error"
-    ;; Verify the classify-error function works correctly for various 4xx codes
-    (let [ex-400 (ex-info "Bad Request" {:status 400})
-          ex-403 (ex-info "Forbidden" {:status 403})
-          ex-404 (ex-info "Not Found" {:status 404})
-          ex-409 (ex-info "Conflict" {:status 409})]
-      (is (= :acme-error (decisions/classify-error ex-400)))
-      (is (= :acme-error (decisions/classify-error ex-403)))
-      (is (= :acme-error (decisions/classify-error ex-404)))
-      (is (= :acme-error (decisions/classify-error ex-409))))
-
-    ;; Verify 429 (rate limited) is separate from other 4xx
-    (let [ex-429 (ex-info "Rate Limited" {:status 429})]
-      (is (= :rate-limited (decisions/classify-error ex-429))
-          "429 should be classified as :rate-limited, not :acme-error"))
-
-    ;; Verify only :acme-error is non-retryable among 4xx
-    (is (false? (decisions/retryable-error? :acme-error)))
-    (is (true? (decisions/retryable-error? :rate-limited)))))

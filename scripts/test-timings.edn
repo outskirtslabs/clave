@@ -73,7 +73,6 @@
  :ol.clave.impl.jwk-test 0.002813661,
  :ol.clave.impl.jws-test 0.011135931,
  :ol.clave.impl.revocation-test 0.004428135,
- :ol.clave.impl.test-util-test 0.121153738,
  :ol.clave.impl.tos-test 0.001339994,
  :ol.clave.integration-alternate-test 7.329253467,
  :ol.clave.lease-test 0.116320408,

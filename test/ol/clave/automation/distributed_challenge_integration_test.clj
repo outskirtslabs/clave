@@ -41,13 +41,7 @@
           system (automation/create-started config)]
       (try
         (automation/manage-domains system [domain])
-        (let [deadline (+ (System/currentTimeMillis) 30000)]
-          (loop []
-            (when (and (< (System/currentTimeMillis) deadline)
-                       (nil? (automation/lookup-cert system domain)))
-              (Thread/sleep 100)
-              (recur))))
-        (is (some? (automation/lookup-cert system domain))
+        (is (test-util/wait-until #(automation/lookup-cert system domain) {:timeout-ms 30000})
             "Certificate should be obtained")
         (is @token-stored?
             "Challenge token should be stored before underlying present is called")
@@ -68,13 +62,7 @@
           system (automation/create-started config)]
       (try
         (automation/manage-domains system [domain])
-        (let [deadline (+ (System/currentTimeMillis) 30000)]
-          (loop []
-            (when (and (< (System/currentTimeMillis) deadline)
-                       (nil? (automation/lookup-cert system domain)))
-              (Thread/sleep 100)
-              (recur))))
-        (is (some? (automation/lookup-cert system domain))
+        (is (test-util/wait-until #(automation/lookup-cert system domain) {:timeout-ms 30000})
             "Certificate should be obtained")
         (let [storage-key (config/challenge-token-storage-key issuer-key domain)]
           (is (not (storage/exists? test-util/*storage-impl* nil storage-key))

@@ -21,13 +21,9 @@
                   :solvers {:http-01 pebble/http01-solver}
                   :http-client pebble/http-client-opts}
           wait-for-bundle (fn [system]
-                            (loop [n 0]
-                              (let [bundle (automation/lookup-cert system domain)]
-                                (if (and bundle (:ari-data bundle))
-                                  bundle
-                                  (when (< n 40)
-                                    (Thread/sleep 50)
-                                    (recur (inc n)))))))]
+                            (test-util/wait-until #(let [bundle (automation/lookup-cert system domain)]
+                                                     (when (:ari-data bundle) bundle))
+                                                  {:timeout-ms 2000}))]
       (let [system (automation/create-started config)]
         (try
           (let [queue (automation/subscribe-events system)]

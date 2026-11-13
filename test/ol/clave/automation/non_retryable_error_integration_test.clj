@@ -55,18 +55,8 @@
 
           ;; Wait for certificate-failed event
           ;; Should happen quickly since the error is immediate (no challenge phase)
-          (let [events (loop [collected []
-                              attempts 0]
-                         ;; Max 20 attempts (10 seconds)
-                         (if (>= attempts 20)
-                           collected
-                           (if-let [evt (.poll queue 500 TimeUnit/MILLISECONDS)]
-                             ;; Stop early if we got the failure event
-                             (let [collected' (conj collected evt)]
-                               (if (= :certificate-failed (:type evt))
-                                 collected'
-                                 (recur collected' (inc attempts))))
-                             (recur collected (inc attempts)))))
+          (let [events (test-util/wait-for-events queue {:expected #{:certificate-failed}
+                                                         :timeout-ms 10000})
                 failure-events (filter #(= :certificate-failed (:type %)) events)
                 elapsed-ms (- (System/currentTimeMillis) start-time)]
 

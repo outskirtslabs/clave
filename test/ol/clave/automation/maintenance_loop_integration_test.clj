@@ -15,17 +15,11 @@
 
 (use-fixtures :once pebble/pebble-challenge-fixture)
 
-(defn- wait-for-renewed-domain [system domain now timeout-ms]
-  (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
-    (loop []
-      (if (>= (System/currentTimeMillis) deadline)
-        nil
-        (let [bundle (automation/lookup-cert system domain)]
-          (if (and bundle (.isAfter ^Instant (:not-after bundle) now))
-            bundle
-            (do
-              (Thread/sleep 100)
-              (recur))))))))
+(defn wait-for-renewed-domain [system domain now timeout-ms]
+  (test-util/wait-until #(let [bundle (automation/lookup-cert system domain)]
+                           (when (and bundle (.isAfter ^Instant (:not-after bundle) now))
+                             bundle))
+                        {:timeout-ms timeout-ms :interval-ms 100}))
 
 (deftest maintenance-loop-interval-test
   (testing "automatic renewal at configured interval"

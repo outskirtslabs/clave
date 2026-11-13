@@ -92,11 +92,7 @@
       ;; Start async certificate obtain
       (automation/manage-domains system [domain])
       ;; Wait for solver to start
-      (loop [n 0]
-        (when (and (not @solver-started) (< n 100))
-          (Thread/sleep 50)
-          (recur (inc n))))
-      (is @solver-started)
+      (is (test-util/wait-until #(deref solver-started) {:timeout-ms 5000}))
       ;; Stop while operation is in-flight
       (let [t0 (System/currentTimeMillis)
             _ (automation/stop system)

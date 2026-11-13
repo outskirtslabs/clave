@@ -138,12 +138,7 @@
             (is (has-event? events :ocsp-stapled)))
           (let [issuer-key (config/issuer-key-from-url (pebble/uri))
                 ocsp-key (config/ocsp-storage-key issuer-key domain)]
-            (loop [n 0]
-              (when (and (not (storage/exists? storage nil ocsp-key))
-                         (< n 40))
-                (Thread/sleep 50)
-                (recur (inc n))))
-            (is (storage/exists? storage nil ocsp-key)))))
+            (is (test-util/wait-until #(storage/exists? storage nil ocsp-key) {:timeout-ms 2000})))))
       (automation/stop system1)
 
       (testing "OCSP staple loaded from storage on restart"
@@ -199,14 +194,9 @@
                 (is (= :key-compromise (get-in revoked-evt [:data :reason])))
                 (let [new-fp (key-fingerprint (:private-key (automation/lookup-cert system domain)))]
                   (is (not (java.util.Arrays/equals ^bytes old-fp ^bytes new-fp))))
-                (let [entries (loop [n 0]
-                                (let [entries (storage/list storage nil "keys/" false)]
-                                  (if (or (some #(re-find #"\.compromised\." %) entries)
-                                          (>= n 40))
-                                    entries
-                                    (do
-                                      (Thread/sleep 50)
-                                      (recur (inc n))))))]
-                  (is (some #(re-find #"\.compromised\." %) entries))))))))
+                (is (test-util/wait-until
+                     #(some (fn [entry] (re-find #"\.compromised\." entry))
+                            (storage/list storage nil "keys/" false))
+                     {:timeout-ms 2000})))))))
       (finally
         (automation/stop system)))))

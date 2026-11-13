@@ -361,6 +361,21 @@
           (recur (conj events evt) (inc n))
           (recur events (inc n)))))))
 
+(defn wait-until
+  "Calls `f` every `:interval-ms` (default 50) until it returns a truthy value
+  or `:timeout-ms` (default 10000) elapses. Returns that value, or nil on
+  timeout."
+  ([f] (wait-until f {}))
+  ([f {:keys [timeout-ms interval-ms]
+       :or {timeout-ms 10000
+            interval-ms 50}}]
+   (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
+     (loop []
+       (or (f)
+           (when (< (System/currentTimeMillis) deadline)
+             (Thread/sleep ^long interval-ms)
+             (recur)))))))
+
 (defn wait-for-events
   "Collect events until `expected` types are observed, a `forbidden` type appears,
   or the timeout elapses.

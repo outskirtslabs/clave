@@ -11,6 +11,7 @@
    [ol.clave.certificate :as clave]
    [ol.clave.certificate.impl.csr :as csr]
    [ol.clave.certificate.impl.keygen :as kg]
+   [ol.clave.errors :as errors]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.protocol53-provider :as test-provider]
    [ol.clave.impl.test-util :as util]
@@ -129,14 +130,14 @@
                   :cleanup (fn [_lease _challenge _state]
                              (reset! cleanup-called true)
                              nil)}]
-      (is (thrown? Exception
-                   (clave/obtain
-                    (lease/background)
-                    (util/fresh-session)
-                    [(order/create-identifier :dns "localhost")]
-                    (clave/keypair)
-                    {:http-01 solver}
-                    {:poll-timeout-ms 5000 :poll-interval-ms 500})))
+      (is (thrown-with-error-type? ::errors/authorization-invalid
+                                   (clave/obtain
+                                    (lease/background)
+                                    (util/fresh-session)
+                                    [(order/create-identifier :dns "localhost")]
+                                    (clave/keypair)
+                                    {:http-01 solver}
+                                    {:poll-timeout-ms 5000 :poll-interval-ms 500})))
       (is @cleanup-called "Cleanup should be called even on failure"))))
 
 (deftest multi-domain-test
@@ -169,17 +170,13 @@
 
 (deftest lease-cancellation-test
   (testing "workflow aborts cleanly when lease is cancelled"
-    (let [cleanup-called (atom false)
-          solver {:present (fn [_lease challenge _account-key]
+    (let [solver {:present (fn [_lease challenge _account-key]
                              {:token (::specs/token challenge)})
-                  :cleanup (fn [_lease _challenge _state]
-                             (reset! cleanup-called true)
-                             nil)}
+                  :cleanup (fn [_lease _challenge _state] nil)}
           [child-lease cancel] (lease/with-cancel (lease/background))]
       (cancel)
-      (is (thrown-with-msg?
-           clojure.lang.ExceptionInfo
-           #"[Cc]ancelled"
+      (is (thrown-with-error-type?
+           :lease/cancelled
            (clave/obtain
             child-lease
             (util/fresh-session)

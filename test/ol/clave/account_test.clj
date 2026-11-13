@@ -7,6 +7,8 @@
    [ol.clave.certificate.impl.keygen :as kg]
    [ol.clave.crypto.impl.core :as crypto]
    [ol.clave.crypto.impl.jwk :as jwk]
+   [ol.clave.errors :as errors]
+   [ol.clave.impl.test-util]
    [ol.clave.specs :as acme])
   (:import
    [java.security KeyPair]))
@@ -136,10 +138,10 @@
 
 (deftest account-kid-validation
   (testing "account-kid rejects non-HTTPS URLs"
-    (is (thrown? Exception
-                 (account/validate-account
-                  (assoc sample-account ::acme/account-kid "http://insecure.example.com/acct/123")))))
+    (is (thrown-with-error-type? ::errors/invalid-account
+                                 (account/validate-account
+                                  (assoc sample-account ::acme/account-kid "http://insecure.example.com/acct/123")))))
   (testing "account-kid rejects blank strings"
-    (is (thrown? Exception
-                 (account/validate-account
-                  (assoc sample-account ::acme/account-kid ""))))))
+    (is (thrown-with-error-type? ::errors/invalid-account
+                                 (account/validate-account
+                                  (assoc sample-account ::acme/account-kid ""))))))

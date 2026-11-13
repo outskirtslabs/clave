@@ -157,7 +157,7 @@
                    (and use-dnsserver? (:dns-port *pebble-ports*))
                    (conj "-dnsserver" (str "127.0.0.1:" (:dns-port *pebble-ports*))))]
      (p/process command
-                (cond-> {:out :str
+                (cond-> {:out :string
                          :err :out}
                   env (assoc :extra-env env))))))
 
@@ -167,24 +167,21 @@
   [proc]
   (p/destroy proc))
 
-(defn challtestsrv-start
-  "Starts the Pebble challenge test server in the background.
-  Uses ports from `*pebble-ports*`."
-  []
-  (p/process ["pebble-challtestsrv"
-              "-management" (str ":" (:challenge-port *pebble-ports*))
-              "-dns01" (str ":" (:dns-port *pebble-ports*))
-              "-doh" ""
-              "-http01" (str ":" (:http-port *pebble-ports*))
-              "-https01" ""
-              "-tlsalpn01" (str ":" (:tls-port *pebble-ports*))]
-             {:out :str
-              :err :out}))
+(defn throw-unless-ready
+  "Throws when `ready?` is false.
 
-(defn challtestsrv-stop
-  "Stops the Pebble challenge test server."
-  [proc]
-  (p/destroy proc))
+  An exited `proc` contributes its exit code and output to the ex-data. A
+  still-running `proc` is destroyed; its output is lost because destroying a
+  process closes its pipes."
+  [ready? proc process-name]
+  (when-not ready?
+    (let [exited? (not (p/alive? proc))]
+      (when-not exited?
+        (p/destroy proc))
+      (throw (ex-info (str process-name " did not become ready")
+                      (cond-> {:process process-name}
+                        exited? (assoc :exit (:exit @proc)
+                                       :output (:out @proc))))))))
 
 (defn challtestsrv-post
   "POST JSON payload to the challenge test server management API."
@@ -220,6 +217,28 @@
            :else (do
                    (Thread/sleep interval-ms)
                    (recur))))))))
+
+(defn challtestsrv-start
+  "Starts the Pebble challenge test server and waits until it responds.
+  Uses ports from `*pebble-ports*`. Throws with the server output if it
+  does not become ready."
+  []
+  (let [proc (p/process ["pebble-challtestsrv"
+                         "-management" (str ":" (:challenge-port *pebble-ports*))
+                         "-dnsserver" (str ":" (:dns-port *pebble-ports*))
+                         "-doh" ""
+                         "-http01" (str ":" (:http-port *pebble-ports*))
+                         "-https01" ""
+                         "-tlsalpn01" (str ":" (:tls-port *pebble-ports*))]
+                        {:out :string
+                         :err :out})]
+    (throw-unless-ready (wait-for-challtestsrv) proc "pebble-challtestsrv")
+    proc))
+
+(defn challtestsrv-stop
+  "Stops the Pebble challenge test server."
+  [proc]
+  (p/destroy proc))
 
 (defn challtestsrv-add-http01
   "Add a HTTP-01 challenge response to the test server."
@@ -292,15 +311,15 @@
          config-path (write-temp-config config)]
      (binding [*pebble-ports* ports]
        (let [chall-proc (when with-challtestsrv
-                          (let [proc (challtestsrv-start)]
-                            (wait-for-challtestsrv)
-                            proc))
-             pebble-proc (pebble-start config-path env {:use-dnsserver? with-challtestsrv})]
+                          (challtestsrv-start))]
          (try
-           (wait-for-pebble)
-           (f)
+           (let [pebble-proc (pebble-start config-path env {:use-dnsserver? with-challtestsrv})]
+             (try
+               (throw-unless-ready (wait-for-pebble) pebble-proc "pebble")
+               (f)
+               (finally
+                 (pebble-stop pebble-proc))))
            (finally
-             (pebble-stop pebble-proc)
              (when chall-proc
                (challtestsrv-stop chall-proc)))))))))
 

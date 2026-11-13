@@ -58,8 +58,6 @@
           ;; Start challenge test server for Pebble B
           chall-proc (binding [pebble/*pebble-ports* ports-b]
                        (pebble/challtestsrv-start))
-          _ (binding [pebble/*pebble-ports* ports-b]
-              (pebble/wait-for-challtestsrv))
           ;; Start both Pebble instances
           pebble-a (pebble/pebble-start config-path-a {"PEBBLE_VA_NOSLEEP" "1"})
           pebble-b (pebble/pebble-start config-path-b {"PEBBLE_VA_NOSLEEP" "1"
@@ -164,8 +162,6 @@
           ;; Start challenge test server
           chall-proc (binding [pebble/*pebble-ports* ports]
                        (pebble/challtestsrv-start))
-          _ (binding [pebble/*pebble-ports* ports]
-              (pebble/wait-for-challtestsrv))
           pebble-proc (pebble/pebble-start config-path {"PEBBLE_VA_NOSLEEP" "1"})]
       (try
         ;; Wait for Pebble to be ready

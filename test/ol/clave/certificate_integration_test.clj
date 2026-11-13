@@ -141,29 +141,6 @@
             {:http-01 solver}
             {}))))))
 
-(deftest invalid-solver-test
-  (testing "validates solvers have required functions"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"missing.*:present"
-         (clave/obtain
-          (lease/background)
-          (util/fresh-session)
-          [(order/create-identifier :dns "localhost")]
-          (clave/keypair)
-          {:http-01 {:cleanup (fn [_ _ _] nil)}}
-          {})))
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo
-         #"missing.*:cleanup"
-         (clave/obtain
-          (lease/background)
-          (util/fresh-session)
-          [(order/create-identifier :dns "localhost")]
-          (clave/keypair)
-          {:http-01 {:present (fn [_ _ _] nil)}}
-          {})))))
-
 (deftest protocol53-dns01-happy-path-test
   (testing "obtain observes DNS-01 propagation and removes only its Protocol53 Record"
     (let [owner (fn [zone [{:keys [name]}]]

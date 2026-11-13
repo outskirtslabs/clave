@@ -1,7 +1,7 @@
 (ns ol.clave.certificate-test
   (:require
    [clojure.string :as str]
-   [clojure.test :refer [deftest is testing use-fixtures]]
+   [clojure.test :refer [are deftest is testing use-fixtures]]
    [ol.clave.acme.account :as account]
    [ol.clave.acme.commands :as cmd]
    [ol.clave.acme.impl.stats :as stats]
@@ -560,6 +560,15 @@
                   :cleanup (fn [_ _ _] nil)
                   :user-metadata {:description "custom"}}]
       (is (nil? (certificate/validate-solvers {:http-01 solver}))))))
+
+(deftest obtain-validates-solvers-before-using-the-session-test
+  (are [solvers message]
+       (thrown-with-msg? clojure.lang.ExceptionInfo message
+                         (certificate/obtain (lease/background) nil
+                                             [{:type "dns" :value "localhost"}]
+                                             (keygen/generate :p256) solvers {}))
+    {:http-01 {:cleanup (fn [_ _ _] nil)}} #"missing.*:present"
+    {:http-01 {:present (fn [_ _ _] nil)}} #"missing.*:cleanup"))
 
 (deftest challenge-stats-test
   (testing "untried challenge types return success ratio 1.0"

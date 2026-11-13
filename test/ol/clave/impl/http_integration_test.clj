@@ -35,7 +35,9 @@
                                      :uri (pebble/uri)
                                      :method :get})]
     (is (= {:keyChange (pebble/uri "/rollover-account-key")
-            :meta {:externalAccountRequired false
+            :meta {:caaIdentities ["pebble.letsencrypt.org"]
+                   :externalAccountRequired false
+                   :profiles {:default "The profile you know and love"}
                    :termsOfService "data:text/plain,Do%20what%20thou%20wilt"}
             :newAccount (pebble/uri "/sign-me-up")
             :newNonce (pebble/uri "/nonce-plz")

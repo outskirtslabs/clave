@@ -24,7 +24,9 @@
           [updated-session normalized-account] (commands/new-account bg-lease session account)]
       (expect {::specs/account-key account-key
                ::specs/directory {::specs/keyChange (pebble/uri "/rollover-account-key")
-                                  ::specs/meta {::specs/externalAccountRequired false
+                                  ::specs/meta {::specs/caaIdentities ["pebble.letsencrypt.org"]
+                                                ::specs/externalAccountRequired false
+                                                ::specs/profiles {:default "The profile you know and love"}
                                                 ::specs/termsOfService "data:text/plain,Do%20what%20thou%20wilt"}
                                   ::specs/newAccount (pebble/uri "/sign-me-up")
                                   ::specs/newNonce (pebble/uri "/nonce-plz")

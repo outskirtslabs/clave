@@ -33,7 +33,11 @@
 
 (def default-pebble-config
   "Default Pebble configuration as EDN.
-  Converted from test/fixtures/pebble-config.json."
+  Converted from test/fixtures/pebble-config.json.
+
+  Defines a single profile on purpose: Pebble picks a random profile for
+  orders that do not request one, so a second profile would make
+  certificate lifetimes nondeterministic."
   {:pebble
    {:listenAddress                   "0.0.0.0:14000"
     :managementListenAddress         "0.0.0.0:15000"
@@ -48,10 +52,8 @@
     :domainBlocklist                 ["blocked-domain.example"]
     :retryAfter                      {:authz 3 :order 5}
     :keyAlgorithm                    "ecdsa"
-    :profiles                        {:default    {:description     "The profile you know and love"
-                                                   :validityPeriod  7776000}
-                                      :shortlived {:description     "A short-lived cert profile, without actual enforcement"
-                                                   :validityPeriod  518400}}}})
+    :profiles                        {:default {:description    "The profile you know and love"
+                                                :validityPeriod 7776000}}}})
 
 (defn- deep-merge
   "Recursively merges maps."

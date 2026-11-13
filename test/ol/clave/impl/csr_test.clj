@@ -9,8 +9,10 @@
    [ol.clave.certificate.impl.keygen :as kg]
    [ol.clave.crypto.impl.der :as der])
   (:import
+   [java.net InetAddress]
    [java.security KeyPairGenerator PublicKey]
    [java.util Base64]
+   [org.bouncycastle.asn1 ASN1OctetString]
    [org.bouncycastle.asn1.pkcs PKCSObjectIdentifiers]
    [org.bouncycastle.asn1.x509
     Extension
@@ -23,6 +25,10 @@
 ;; -------------------------
 ;; Test Helpers
 ;; -------------------------
+
+(def key-pair
+  "Shared key pair for tests that do not depend on the key type."
+  (kg/generate :p256))
 
 (defn rsa-key-pair
   "Generates an RSA key pair of `bits`, for sizes keygen does not offer."
@@ -103,36 +109,23 @@
 (defn bc-get-sans
   "Extract all SANs from a BouncyCastle PKCS10CertificationRequest.
 
-  Returns vector of {:type :dns/:ip :value string} maps."
+  Returns a vector of {:type :dns/:ip :value string} maps. IP values use
+  InetAddress formatting, as `:details :sans` does."
   [^PKCS10CertificationRequest csr]
-  (try
-    (let [attrs (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest)]
-      (when (pos? (alength attrs))
-        (let [attr-values (.getAttrValues (aget attrs 0))
-              ;; attr-values is an ASN1Set, get first element
-              exts (Extensions/getInstance (.getObjectAt attr-values 0))
-              san-ext (.getExtension exts Extension/subjectAlternativeName)]
-          (when san-ext
-            (let [general-names (GeneralNames/getInstance (.getParsedValue san-ext))
-                  names (.getNames general-names)]
-              (vec (for [^GeneralName gn names
-                         :let [tag (.getTagNo gn)
-                               name-obj (.getName gn)]]
-                     (cond
-                       (= tag GeneralName/dNSName)
-                       {:type :dns
-                        :value (str name-obj)}
+  (let [attr  (first (.getAttributes csr PKCSObjectIdentifiers/pkcs_9_at_extensionRequest))
+        exts  (Extensions/getInstance (.getObjectAt (.getAttrValues attr) 0))
+        names (.getNames (GeneralNames/fromExtensions exts Extension/subjectAlternativeName))]
+    (mapv (fn [^GeneralName gn]
+            (condp = (.getTagNo gn)
+              GeneralName/dNSName
+              {:type :dns :value (str (.getName gn))}
 
-                       (= tag GeneralName/iPAddress)
-                       {:type :ip
-                        :value (str name-obj)}
-
-                       :else
-                       {:type :other
-                        :value (str name-obj)}))))))))
-    (catch Exception e
-      (println "BC SAN extraction failed:" (.getMessage e))
-      nil)))
+              GeneralName/iPAddress
+              {:type  :ip
+               :value (.getHostAddress
+                       (InetAddress/getByAddress
+                        (.getOctets (ASN1OctetString/getInstance (.getName gn)))))}))
+          names)))
 
 (defn bc-get-signature-algorithm-oid
   "Extract signature algorithm OID from BouncyCastle PKCS10CertificationRequest.
@@ -273,61 +266,25 @@
 ;; Subject DN Tests
 ;; -------------------------
 
-(deftest test-subject-dn
-  (testing "Empty subject when use-cn? is false"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com"] {:use-cn? false})]
-      (is (some? (:csr-pem result)))))
+(defn csr-subject
+  "Creates a CSR and returns its subject DN as BouncyCastle renders it."
+  [sans opts]
+  (str (.getSubject (bc-parse-csr (:csr-der (csr/create-csr key-pair sans opts))))))
 
-  (testing "CN from first SAN when use-cn? is true"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com" "www.example.com"] {:use-cn? true})]
-      (is (some? (:csr-pem result)))
-      (is (str/includes? (:csr-pem result) "CERTIFICATE REQUEST"))))
-
-  (testing "CN from first SAN even if wildcard"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["*.example.com" "example.com"] {:use-cn? true})]
-      (is (some? (:csr-pem result)))))
-
-  (testing "CN skips IP SANs and uses first DNS SAN when use-cn? is true"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["192.0.2.1" "example.com" "www.example.com"] {:use-cn? true})]
-      (is (some? (:csr-pem result)))
-      ;; Verify with cfssl if available
-      (when (cfssl-available?)
-        (let [cfssl-json (cfssl-verify-csr (:csr-pem result))
-              cn (cfssl-subject-cn cfssl-json)]
-          (is (= "example.com" cn) "CN should be first DNS SAN, not IP")))))
-
-  (testing "Empty CN when only IP SANs and use-cn? is true"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["192.0.2.1" "2001:db8::1"] {:use-cn? true})]
-      (is (some? (:csr-pem result)))
-      ;; Verify with cfssl if available
-      (when (cfssl-available?)
-        (let [cfssl-json (cfssl-verify-csr (:csr-pem result))
-              cn (cfssl-subject-cn cfssl-json)]
-          (is (or (nil? cn) (str/blank? cn)) "CN should be empty when no DNS SANs"))))))
+(deftest subject-test
+  (are [sans opts subject] (= subject (csr-subject sans opts))
+    ["example.com" "www.example.com"] {}                ""
+    ["example.com" "www.example.com"] {:use-cn? false}  ""
+    ["example.com" "www.example.com"] {:use-cn? true}   "CN=example.com"
+    ["*.example.com" "example.com"]   {:use-cn? true}   "CN=*.example.com"
+    ["192.0.2.1" "example.com"]       {:use-cn? true}   "CN=example.com"
+    ["192.0.2.1" "2001:db8::1"]       {:use-cn? true}   ""))
 
 ;; -------------------------
-;; SAN Validation Tests
+;; SAN Tests
 ;; -------------------------
 
 (deftest test-san-validation
-  (testing "Valid DNS SANs"
-    (are [san] (= [{:type :dns :value san}]
-                  (get-in (csr/create-csr (kg/generate :rsa2048) [san]) [:details :sans]))
-      "example.com"
-      "*.example.com"
-      "sub.example.com"))
-
-  (testing "Valid mixed DNS and IP SANs"
-    (is (= [[:dns "example.com"] [:ip "192.0.2.1"]]
-           (->> (get-in (csr/create-csr (kg/generate :rsa2048) ["example.com" "192.0.2.1"])
-                        [:details :sans])
-                (map (juxt :type :value))))))
-
   (testing "Invalid DNS SANs - multiple wildcards"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo
@@ -342,31 +299,48 @@
          (csr/create-csr (kg/generate :rsa2048)
                          ["example..com"])))))
 
-(deftest test-san-normalization
-  (testing "Trailing dots removed"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com."])]
-      (is (some? (:csr-pem result)))))
+(defn csr-sans
+  "Creates a CSR for `sans` and returns its SANs as [type value] pairs, both
+  from `:details` and as decoded from the encoded CSR."
+  [sans]
+  (let [result (csr/create-csr key-pair sans)]
+    {:details (mapv (juxt :type :value) (get-in result [:details :sans]))
+     :encoded (mapv (juxt :type :value) (bc-get-sans (bc-parse-csr (:csr-der result))))}))
 
-  (testing "Duplicate SANs removed"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com" "example.com" "www.example.com"])]
-      ;; Should have 2 unique SANs
-      (is (= 2 (count (get-in result [:details :sans]))))))
+(deftest san-normalization-test
+  (are [sans expected] (= {:details expected :encoded expected} (csr-sans sans))
+    ["example.com"]                          [[:dns "example.com"]]
+    ["sub.example.com"]                      [[:dns "sub.example.com"]]
+    ["*.example.com"]                        [[:dns "*.example.com"]]
+    ["*.api.example.com"]                    [[:dns "*.api.example.com"]]
+    ["Example.COM"]                          [[:dns "example.com"]]
+    ["example.com."]                         [[:dns "example.com"]]
+    ["münchen.example" "www.münchen.example"] [[:dns "xn--mnchen-3ya.example"]
+                                               [:dns "www.xn--mnchen-3ya.example"]]
+    ["münchen.example.com"]                  [[:dns "xn--mnchen-3ya.example.com"]]
+    ["café.example"]                         [[:dns "xn--caf-dma.example"]]
+    ["xn--mnchen-3ya.example"]               [[:dns "xn--mnchen-3ya.example"]]
+    ["192.0.2.1"]                            [[:ip "192.0.2.1"]]
+    ["2001:db8::1"]                          [[:ip "2001:db8:0:0:0:0:0:1"]]
+    ["example.com" "192.0.2.1" "2001:db8::1"] [[:dns "example.com"]
+                                               [:ip "192.0.2.1"]
+                                               [:ip "2001:db8:0:0:0:0:0:1"]]))
 
-  (testing "Case normalization for DNS"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["Example.COM" "example.com"])]
-      ;; Should deduplicate as case-insensitive
-      (is (= 1 (count (get-in result [:details :sans])))))))
+(deftest san-deduplication-test
+  (are [sans expected] (= {:details expected :encoded expected} (csr-sans sans))
+    ["example.com" "EXAMPLE.COM" "Example.Com" "www.example.com"]
+    [[:dns "example.com"] [:dns "www.example.com"]]
+
+    ["example.com" "example.com." "EXAMPLE.COM."]
+    [[:dns "example.com"]]
+
+    ["münchen.example" "MÜNCHEN.EXAMPLE"]
+    [[:dns "xn--mnchen-3ya.example"]]
+
+    ["192.0.2.1" "example.com" "192.0.2.1" "2001:db8::1" "2001:DB8:0:0::1"]
+    [[:ip "192.0.2.1"] [:dns "example.com"] [:ip "2001:db8:0:0:0:0:0:1"]]))
 
 (deftest test-wildcard-validation
-  (testing "Valid single-label wildcards"
-    (are [san] (= [{:type :dns :value san}]
-                  (get-in (csr/create-csr (kg/generate :rsa2048) [san]) [:details :sans]))
-      "*.example.com"
-      "*.api.example.com"))
-
   (testing "Invalid multi-label wildcards"
     (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["*.*.example.com"])))
     (is (thrown? Exception (csr/create-csr (kg/generate :rsa2048) ["*example.com"])))
@@ -380,61 +354,6 @@
          clojure.lang.ExceptionInfo
          #"Multiple wildcards"
          (csr/create-csr (kg/generate :rsa2048) ["*.*.*.*"])))))
-
-;; -------------------------
-;; IDNA/Punycode Tests
-;; -------------------------
-
-(deftest test-idna-conversion
-  (testing "Unicode to Punycode in CSR"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["münchen.example" "www.münchen.example"])]
-      ;; Check that result contains punycode in details
-      (is (some? (:csr-pem result)))
-      (let [sans (get-in result [:details :sans])]
-        (is (= 2 (count sans)))
-        ;; Check that the punycode encoding is present in the values
-        (is (str/includes? (:value (first sans)) "xn--mnchen-3ya"))
-        (is (str/includes? (:value (second sans)) "xn--mnchen-3ya")))))
-
-  (testing "Already-encoded Punycode unchanged"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["xn--mnchen-3ya.example"])]
-      (is (some? (:csr-pem result)))))
-
-  (testing "Mixed Unicode and ASCII labels"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["münchen.example.com"])]
-      (is (some? (:csr-pem result))))))
-
-;; -------------------------
-;; IP Address SAN Tests
-;; -------------------------
-
-(deftest test-ip-sans
-  (testing "IPv4 addresses (auto-detected)"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["192.0.2.1"])]
-      (is (some? (:csr-pem result)))
-      (let [sans (get-in result [:details :sans])]
-        (is (= :ip (:type (first sans)))))))
-
-  (testing "IPv6 addresses (auto-detected)"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["2001:db8::1"])]
-      (is (some? (:csr-pem result)))
-      (let [sans (get-in result [:details :sans])]
-        (is (= :ip (:type (first sans)))))))
-
-  (testing "Mixed DNS and IP SANs"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com" "192.0.2.1" "2001:db8::1"])]
-      (is (some? (:csr-pem result)))
-      (let [sans (get-in result [:details :sans])]
-        (is (= 3 (count sans)))
-        (is (= :dns (:type (first sans))))
-        (is (= :ip (:type (second sans))))
-        (is (= :ip (:type (nth sans 2))))))))
 
 ;; -------------------------
 ;; Base64URL Output Tests
@@ -504,28 +423,6 @@
       (is (string? (:csr-b64url result)))
       (is (keyword? (:algorithm result)))
       (is (map? (:details result))))))
-
-;; -------------------------
-;; End-to-End Tests
-;; -------------------------
-
-(deftest test-e2e-csr-generation
-  (testing "Mixed DNS and IP SANs"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["example.com" "192.0.2.1" "2001:db8::1"])
-          bc-csr (bc-parse-csr (:csr-der result))
-          bc-sans (bc-get-sans bc-csr)]
-      (is (= 3 (count (get-in result [:details :sans]))))
-      (is (= 3 (count bc-sans)) "BC should extract all 3 SANs")))
-
-  (testing "Unicode domains"
-    (let [kp (kg/generate :rsa2048)
-          result (csr/create-csr kp ["münchen.example" "café.example"])
-          bc-csr (bc-parse-csr (:csr-der result))
-          bc-sans (bc-get-sans bc-csr)]
-      (is (some? (:csr-pem result)))
-      (is (= 2 (count bc-sans)) "BC should extract punycode SANs")
-      (is (every? #(= :dns (:type %)) bc-sans)))))
 
 ;; -------------------------
 ;; Error Handling Tests
@@ -663,52 +560,6 @@
           (is (some? cfssl-json))
           (is (cfssl-has-san? cfssl-json :dns "*.example.com"))
           (is (cfssl-has-san? cfssl-json :dns "example.com")))))))
-
-;; -------------------------
-;; BouncyCastle Verification Tests
-;; -------------------------
-
-(deftest test-bc-san-deduplication
-  (testing "SAN deduplication in actual DER encoding"
-    (testing "Duplicate DNS SANs are removed"
-      (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["example.com" "EXAMPLE.COM" "Example.Com" "www.example.com"])
-            bc-csr (bc-parse-csr (:csr-der result))
-            bc-sans (bc-get-sans bc-csr)
-            details-sans (get-in result [:details :sans])]
-
-        (is (= 2 (count details-sans)) "Details should show 2 unique SANs")
-        (is (= 2 (count bc-sans)) "Actual CSR should have 2 SANs (deduped)")
-        (is (some #(and (= :dns (:type %)) (= "example.com" (:value %))) bc-sans))
-        (is (some #(and (= :dns (:type %)) (= "www.example.com" (:value %))) bc-sans))))
-
-    (testing "Mixed case and trailing dots normalize and deduplicate"
-      (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["example.com" "example.com." "EXAMPLE.COM."])
-            bc-csr (bc-parse-csr (:csr-der result))
-            bc-sans (bc-get-sans bc-csr)]
-
-        (is (= 1 (count (get-in result [:details :sans]))))
-        (is (= 1 (count bc-sans)) "Should deduplicate to 1 SAN")))
-
-    (testing "IP addresses are deduplicated after normalization"
-      (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["192.0.2.1" "example.com" "192.0.2.1"
-                                       "2001:db8::1" "2001:DB8:0:0::1"])
-            bc-sans (bc-get-sans (bc-parse-csr (:csr-der result)))]
-        (is (= [[:ip "192.0.2.1"] [:dns "example.com"] [:ip "2001:db8:0:0:0:0:0:1"]]
-               (map (juxt :type :value) (get-in result [:details :sans]))))
-        (is (= [:ip :dns :ip] (map :type bc-sans)))))
-
-    (testing "Unicode domains deduplicate after IDNA encoding"
-      (let [kp (kg/generate :rsa2048)
-            result (csr/create-csr kp ["münchen.example" "MÜNCHEN.EXAMPLE"])
-            bc-csr (bc-parse-csr (:csr-der result))
-            bc-sans (bc-get-sans bc-csr)]
-
-        (is (= 1 (count (get-in result [:details :sans]))))
-        (is (= 1 (count bc-sans)) "Should deduplicate to 1 punycode SAN")
-        (is (= "xn--mnchen-3ya.example" (:value (first bc-sans))))))))
 
 ;; -------------------------
 ;; OCSP Must-Staple Extension Tests

@@ -779,7 +779,7 @@
                              "RenewalInfo response missing Retry-After header"
                              {:url url
                               :headers headers
-                              :retry-after-ms (* 6 60 60 1000)})))
+                              :retry-after-ms ari/long-term-retry-ms})))
          [session (ari/normalize-renewal-info body retry-after-ms)])
        (catch clojure.lang.ExceptionInfo ex
          (let [data (ex-data ex)

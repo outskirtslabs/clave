@@ -17,7 +17,7 @@ Fraction of lifetime remaining that triggers renewal.
 Default 0.33 means renew when 1/3 of lifetime remains.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L10-L13[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L12-L15[source,window=_blank]
 
 '''
 
@@ -32,7 +32,7 @@ Fraction of lifetime remaining that overrides ARI guidance.
 Default 0.05 (1/20) = 5% of lifetime.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L15-L18[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L17-L20[source,window=_blank]
 
 '''
 
@@ -47,7 +47,7 @@ Fraction of lifetime remaining that triggers critical emergency.
 Default 0.02 (1/50) = 2% of lifetime.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L20-L23[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L22-L25[source,window=_blank]
 
 '''
 
@@ -58,11 +58,11 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 
 
 
-Minimum maintenance intervals before expiration for critical status.
+Minimum renewal check intervals before expiration for critical status.
 Default 5 intervals.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L25-L28[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L27-L30[source,window=_blank]
 
 '''
 
@@ -77,7 +77,7 @@ Fraction of OCSP validity window that triggers refresh.
 Default 0.5 = refresh at 50% of validity window.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L30-L33[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L32-L35[source,window=_blank]
 
 '''
 
@@ -92,7 +92,7 @@ Threshold for short-lived certificates (7 days in ms).
 Certificates shorter than this use different renewal logic.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L35-L38[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L37-L40[source,window=_blank]
 
 '''
 
@@ -107,7 +107,41 @@ Maximum duration to retry a failing operation (30 days).
 After this duration, the operation fails permanently.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L40-L43[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L42-L45[source,window=_blank]
+
+'''
+
+[#-STAR-ari-long-term-retry-ms-STAR-]
+== *ari-long-term-retry-ms*
+
+
+
+
+
+Delay before the next ARI fetch after a long-term error.
+
+Defaults to xref:api/ol-clave-acme-impl-ari.adoc#long-term-retry-ms[`ol.clave.acme.impl.ari/long-term-retry-ms`] (6 hours). RFC 9773
+Section 4.3.3 permits a locally configured default. Rebind to change it.
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L47-L52[source,window=_blank]
+
+'''
+
+[#-STAR-ari-temporary-retry-delays-ms-STAR-]
+== *ari-temporary-retry-delays-ms*
+
+
+
+
+
+Backoff delays between ARI fetch attempts after temporary errors.
+
+RFC 9773 Section 4.3.3 asks for backoff with a capped number of tries. When
+the delays run out, the error counts as long-term.
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L54-L59[source,window=_blank]
 
 '''
 
@@ -128,7 +162,7 @@ Short-lived certificates (like those from ACME staging or specialized CAs)
 require different renewal timing logic.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L45-L54[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L61-L70[source,window=_blank]
 
 '''
 
@@ -140,14 +174,14 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 
 [source,clojure]
 ----
-(ari-suggests-renewal? bundle now maintenance-interval-ms)
+(ari-suggests-renewal? bundle now check-interval-ms)
 ----
 
 Check if ARI data suggests renewal is due.
 
 Per RFC 9710, returns true if current time is past the cutoff, where
-cutoff = selected-time minus maintenance-interval. This ensures we don't
-miss the renewal window if maintenance runs just after the selected time.
+cutoff = selected-time minus the renewal check interval. This ensures we
+don't miss the renewal window if a check runs just after the selected time.
 
 Returns false if no ARI data or no selected-time is present.
 
@@ -156,11 +190,11 @@ Returns false if no ARI data or no selected-time is present.
 | key | description
 | `bundle` | Certificate bundle with optional `:ari-data`
 | `now` | Current instant
-| `maintenance-interval-ms` | Maintenance loop interval in milliseconds
+| `check-interval-ms` | Renewal check interval in milliseconds
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L56-L76[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L72-L92[source,window=_blank]
 
 '''
 
@@ -186,7 +220,113 @@ Calculate a random time within the ARI suggested renewal window.
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L78-L93[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L94-L109[source,window=_blank]
+
+'''
+
+[#needs-ari-refresh-QMARK-]
+== needs-ari-refresh?
+
+
+
+
+[source,clojure]
+----
+(needs-ari-refresh? bundle now)
+----
+
+Check if a certificate's ARI data is due for a fetch.
+
+Per RFC 9773 Section 4.3.2, returns true when the bundle has no next fetch time
+in `[:ari-data :retry-after]` or that time has passed. Always returns false
+once the certificate has expired.
+
+The renewal tick evaluates this, so a Retry-After shorter than the tick
+interval is honored at the next tick.
+
+[options="header"]
+|===
+| key | description
+| `bundle` | Certificate bundle with optional `:ari-data`
+| `now` | Current instant
+|===
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L111-L129[source,window=_blank]
+
+'''
+
+[#ari-error-kind]
+== ari-error-kind
+
+
+
+
+[source,clojure]
+----
+(ari-error-kind ex)
+----
+
+Classify an ARI fetch failure per RFC 9773 Section 4.3.3.
+
+Returns `:temporary` when any exception in the cause chain is a timeout or
+carries a 5xx `:status`. Returns `:long-term` for everything else, including
+refused connections, DNS failures, non-5xx HTTP errors, and invalid responses.
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L142-L151[source,window=_blank]
+
+'''
+
+[#ari-data-after-fetch]
+== ari-data-after-fetch
+
+
+
+
+[source,clojure]
+----
+(ari-data-after-fetch previous renewal-info now)
+----
+
+Build ARI data from a successful RenewalInfo fetch.
+
+Keeps the previous selected time when the window is unchanged, so repeated
+polls do not re-randomize the renewal time. Otherwise selects a new time
+inside the window. Sets `:retry-after` to the next fetch time from the
+Retry-After interval.
+
+[options="header"]
+|===
+| key | description
+| `previous` | Previous ARI data, or nil
+| `renewal-info` | `get-renewal-info` result with window and `:retry-after-ms`
+| `now` | Current instant
+|===
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L153-L174[source,window=_blank]
+
+'''
+
+[#ari-data-after-failure]
+== ari-data-after-failure
+
+
+
+
+[source,clojure]
+----
+(ari-data-after-failure previous now)
+----
+
+Build ARI data after a fetch failed with a long-term error.
+
+Keeps the previous window and selected time, and sets `:retry-after` to
+<<-STAR-ari-long-term-retry-ms-STAR-,`*ari-long-term-retry-ms*`>> after `now`.
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L176-L182[source,window=_blank]
 
 '''
 
@@ -198,7 +338,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 
 [source,clojure]
 ----
-(needs-renewal? bundle now maintenance-interval-ms)
+(needs-renewal? bundle now check-interval-ms)
 ----
 
 Check if certificate needs renewal based on expiration, ARI, and emergency.
@@ -213,7 +353,7 @@ The emergency override ensures we never rely solely on ARI when the
 certificate is dangerously close to expiration.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L95-L119[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L184-L208[source,window=_blank]
 
 '''
 
@@ -225,18 +365,18 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 
 [source,clojure]
 ----
-(emergency-renewal? bundle now maintenance-interval-ms)
+(emergency-renewal? bundle now check-interval-ms)
 ----
 
 Check if certificate is dangerously close to expiration.
 
 Tiered thresholds:
-- `:critical` - 1/50 (2%) lifetime remaining OR fewer than 5 maintenance intervals
+- `:critical` - 1/50 (2%) lifetime remaining OR fewer than 5 renewal check intervals
 - `:override-ari` - 1/20 (5%) lifetime remaining, overrides ARI guidance
 - `nil` - no emergency
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L121-L144[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L210-L233[source,window=_blank]
 
 '''
 
@@ -274,37 +414,7 @@ the certificate will expire before the OCSP response provides value.
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L169-L196[source,window=_blank]
-
-'''
-
-[#check-cert-maintenance]
-== check-cert-maintenance
-
-
-
-
-[source,clojure]
-----
-(check-cert-maintenance bundle config now maintenance-interval-ms)
-----
-
-Returns commands needed for this certificate.
-
-Pure function that examines certificate state and returns a vector
-of command descriptors. Does not perform any I/O.
-
-[options="header"]
-|===
-| key | description
-| `bundle` | Certificate bundle from cache
-| `config` | Resolved configuration for this domain
-| `now` | Current instant
-| `maintenance-interval-ms` | Maintenance loop interval in milliseconds
-|===
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L198-L221[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L258-L285[source,window=_blank]
 
 '''
 
@@ -332,7 +442,7 @@ and can be deduplicated by the job queue.
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L223-L234[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L287-L298[source,window=_blank]
 
 '''
 
@@ -356,7 +466,7 @@ Check if a command is fast.
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L240-L247[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L304-L311[source,window=_blank]
 
 '''
 
@@ -389,7 +499,7 @@ Categories:
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L261-L302[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L325-L366[source,window=_blank]
 
 '''
 
@@ -418,7 +528,7 @@ Non-retryable errors:
 - `:unknown` - cannot determine if safe to retry
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L308-L322[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L372-L386[source,window=_blank]
 
 '''
 
@@ -451,7 +561,7 @@ Event types by command and status:
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L326-L422[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L390-L486[source,window=_blank]
 
 '''
 
@@ -475,26 +585,4 @@ escalating (e.g., three 10-minute intervals means 3 attempts at that
 tier before moving to 20 minutes).
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L426-L462[source,window=_blank]
-
-'''
-
-[#calculate-maintenance-jitter]
-== calculate-maintenance-jitter
-
-
-
-
-[source,clojure]
-----
-(calculate-maintenance-jitter maintenance-jitter)
-(calculate-maintenance-jitter maintenance-jitter rng)
-----
-
-Calculate random jitter for maintenance loop scheduling.
-
-Returns a random value in [0, maintenance-jitter) to spread out
-maintenance operations and avoid thundering herd problems.
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L464-L472[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/decisions.clj#L490-L526[source,window=_blank]

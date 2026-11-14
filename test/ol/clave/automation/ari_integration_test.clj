@@ -4,7 +4,9 @@
    [clojure.test :refer [deftest is testing use-fixtures]]
    [ol.clave.acme.commands :as cmd]
    [ol.clave.automation :as automation]
+   [ol.clave.automation.impl.cache :as cache]
    [ol.clave.automation.impl.decisions :as decisions]
+   [ol.clave.crypto.impl.core :as crypto]
    [ol.clave.impl.pebble-harness :as pebble]
    [ol.clave.impl.test-util :as test-util])
   (:import
@@ -84,55 +86,92 @@
         (finally
           (automation/stop system))))))
 
+(defn expire-ari-retry-after!
+  "Move the cached bundle's next ARI fetch time into the past."
+  [system bundle]
+  (cache/update-ari-data (:cache system)
+                         (:hash bundle)
+                         (assoc (:ari-data bundle) :retry-after (.minusSeconds (Instant/now) 1))))
+
+(defn await-idle!
+  "Wait until no commands are in flight.
+  Throws `ex-info` with the remaining `:in-flight` keys after 5 seconds."
+  [system]
+  ;; Events fire before a command leaves the in-flight set, so a maintenance
+  ;; pass started right after an event would be deduplicated.
+  (let [^java.util.Map in-flight (:in-flight system)]
+    (loop [n 0]
+      (cond
+        (.isEmpty in-flight) nil
+        (< n 100) (do (Thread/sleep 50) (recur (inc n)))
+        :else (throw (ex-info "Commands still in flight after 5 seconds"
+                              {:in-flight (vec (.keySet in-flight))}))))))
+
+(defn managed-system
+  "Start automation for `domain` and wait for issuance and the first ARI fetch."
+  [domain]
+  (let [system (automation/create-started {:storage test-util/*storage-impl*
+                                           :issuers [{:directory-url (pebble/uri)}]
+                                           :solvers {:http-01 pebble/http01-solver}
+                                           :http-client pebble/http-client-opts
+                                           :ocsp {:enabled false}})
+        queue (automation/subscribe-events system)]
+    (automation/manage-domains system [domain])
+    (test-util/wait-for-events queue {:expected #{:certificate-obtained :ari-fetched}
+                                      :timeout-ms 10000})
+    (await-idle! system)
+    [system queue]))
+
 (deftest ari-fetch-failure-falls-back-to-standard-renewal-timing
-  (testing "ARI fetch failure emits :ari-failed event and certificate uses standard timing"
+  (testing "a failed refresh schedules the next fetch after the long-term delay"
     (let [domain "ari-fallback.localhost"
-          config {:storage test-util/*storage-impl*
-                  :issuers [{:directory-url (pebble/uri)}]
-                  :solvers {:http-01 pebble/http01-solver}
-                  :http-client pebble/http-client-opts
-                  :ocsp {:enabled false}}
-          system (automation/create-started config)]
+          [system queue] (managed-system domain)]
       (try
-        (let [queue (automation/subscribe-events system)]
-          (automation/manage-domains system [domain])
-          (let [events (test-util/wait-for-events queue {:expected #{:certificate-obtained}
-                                                         :timeout-ms 10000})]
-            (is (some #(= :certificate-obtained (:type %)) events)))
-          ;; Now we'll test the failure scenario by making subsequent ARI fetches fail
-          ;; Step 3: Configure ARI to fail by redirecting the fetch
+        (let [bundle (automation/lookup-cert system domain)]
+          (expire-ari-retry-after! system bundle)
           (with-redefs [cmd/get-renewal-info
                         (fn [_lease _session _cert]
-                          (throw (ex-info "ARI endpoint unreachable" {:type :network-error})))]
-            ;; Step 4: Trigger ARI check via maintenance
-            ;; Force refresh by setting threshold to always refresh ARI
-            (binding [decisions/*renewal-threshold* 0.01]
-                ;; The bundle may already have ARI data from initial fetch.
-                ;; We'll clear it to simulate needing a refresh.
-              (let [bundle (automation/lookup-cert system domain)
-                    domain-names (:names bundle)]
-                  ;; Submit a manual ARI fetch command by triggering maintenance
-                (automation/trigger-maintenance system)
-                ;; Step 5: Wait briefly for any async events
-                (test-util/wait-for-events queue {:timeout-ms 500})
-                ;; Note: Due to how the system works, ARI might not be re-fetched
-                ;; during maintenance if it already has data. The key test is that
-                ;; when ARI fails, the certificate is still usable.
+                          (throw (ex-info "ARI endpoint unreachable" {:status 404})))]
+            (automation/trigger-maintenance system)
+            (let [events (test-util/wait-for-events queue {:expected #{:ari-failed}
+                                                           :timeout-ms 10000})
+                  ari-data (:ari-data (automation/lookup-cert system domain))]
+              (is (some #(= :ari-failed (:type %)) events))
+              (is (.isAfter ^Instant (:retry-after ari-data)
+                            (.plusMillis (Instant/now) (- decisions/*ari-long-term-retry-ms* 60000))))
+              (is (= (:selected-time (:ari-data bundle)) (:selected-time ari-data))
+                  "A failed refresh keeps the previous selected time"))
+            (await-idle! system))
+          (testing "lifetime fallback still renews after the failure"
+            (binding [decisions/*renewal-threshold* 1.01]
+              (automation/trigger-maintenance system)
+              (let [events (test-util/wait-for-events queue {:expected #{:certificate-renewed}
+                                                             :timeout-ms 15000})]
+                (is (some #(= :certificate-renewed (:type %)) events))))))
+        (finally
+          (automation/stop system))))))
 
-                ;; Step 6: Verify certificate remains usable with nil or existing ARI data
-                ;; The system falls back to 1/3 lifetime timing when ARI is unavailable
-                (let [final-bundle (automation/lookup-cert system domain)]
-                  (is (some? final-bundle)
-                      "Certificate should remain in cache after ARI failure")
-                  (is (= domain-names (:names final-bundle))
-                      "Certificate names should be preserved")
-                  ;; Step 6: Verify system uses 1/3 lifetime renewal timing (fallback)
-                  ;; This is verified by the unit test in decisions_test.clj:
-                  ;; "No ARI data falls back to lifetime-based renewal"
-                  ;; Here we just verify the certificate is accessible
-                  (is (some? (:certificate final-bundle))
-                      "Certificate chain should be present")
-                  (is (some? (:private-key final-bundle))
-                      "Private key should be present"))))))
+(deftest refreshed-ari-window-triggers-early-renewal
+  (testing "maintenance refetches ARI and renews when the window moves earlier"
+    (let [domain "ari-refresh.localhost"
+          [system queue] (managed-system domain)]
+      (try
+        (let [bundle (automation/lookup-cert system domain)
+              now (Instant/now)
+              cert-pem (crypto/pem-encode "CERTIFICATE"
+                                          (.getEncoded ^java.security.cert.X509Certificate
+                                           (first (:certificate bundle))))]
+          (is (false? (decisions/needs-renewal? bundle now 3600000))
+              "A fresh certificate is not due by lifetime or ARI")
+          (pebble/set-renewal-info cert-pem {:suggestedWindow {:start (str (.minusSeconds now 7200))
+                                                               :end (str (.minusSeconds now 3600))}})
+          (expire-ari-retry-after! system bundle)
+          (automation/trigger-maintenance system)
+          (let [events (test-util/wait-for-events queue {:expected #{:ari-fetched :certificate-renewed}
+                                                         :timeout-ms 15000})]
+            (is (some #(= :ari-fetched (:type %)) events))
+            (is (some #(= :certificate-renewed (:type %)) events)
+                "One maintenance check fetches the earlier window and renews")
+            (is (not= (:hash bundle) (:hash (automation/lookup-cert system domain))))))
         (finally
           (automation/stop system))))))

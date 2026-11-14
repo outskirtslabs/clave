@@ -6,31 +6,36 @@ System lifecycle and component wiring for the automation layer.
 The system map contains all components and is passed to internal functions.
 Components access what they need via destructuring.
 
-[#-STAR-maintenance-interval-ms-STAR-]
-== *maintenance-interval-ms*
+[#-STAR-renew-check-interval-ms-STAR-]
+== *renew-check-interval-ms*
 
 
 
 
 
-Maintenance loop interval in milliseconds (1 hour).
+Interval between renewal ticks in milliseconds (10 minutes).
+
+The renewal tick refreshes due ARI and submits due renewals.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L37-L39[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L37-L41[source,window=_blank]
 
 '''
 
-[#-STAR-maintenance-jitter-ms-STAR-]
-== *maintenance-jitter-ms*
+[#-STAR-ocsp-check-interval-ms-STAR-]
+== *ocsp-check-interval-ms*
 
 
 
 
 
-Maximum jitter for maintenance loop (5 minutes).
+Minimum interval between OCSP ticks in milliseconds (1 hour).
+
+The OCSP tick refreshes due OCSP staples and checks that certificates
+are still in storage.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L41-L43[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L43-L48[source,window=_blank]
 
 '''
 
@@ -44,7 +49,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 Concurrent fast command permits (OCSP, ARI).
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L45-L47[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L50-L52[source,window=_blank]
 
 '''
 
@@ -58,7 +63,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 Concurrent slow command permits (obtain, renew).
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L49-L51[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L54-L56[source,window=_blank]
 
 '''
 
@@ -72,7 +77,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 Timeout for graceful shutdown in milliseconds (30 seconds).
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L53-L55[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L58-L60[source,window=_blank]
 
 '''
 
@@ -87,7 +92,7 @@ Timeout for config-fn calls in milliseconds (5 seconds).
 If config-fn takes longer than this, the domain is skipped.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L57-L60[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L62-L65[source,window=_blank]
 
 '''
 
@@ -100,97 +105,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L63-L63[source,window=_blank]
-
-'''
-
-[#trigger-maintenance]
-== trigger-maintenance
-
-
-
-
-[source,clojure]
-----
-(trigger-maintenance system)
-----
-
-See xref:api/ol-clave-automation.adoc#trigger-maintenance[`ol.clave.automation/trigger-maintenance`]
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L388-L391[source,window=_blank]
-
-'''
-
-[#create]
-== create
-
-
-
-
-[source,clojure]
-----
-(create config)
-----
-
-See xref:api/ol-clave-automation.adoc#create[`ol.clave.automation/create`]
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L412-L420[source,window=_blank]
-
-'''
-
-[#start]
-== start
-
-
-
-
-[source,clojure]
-----
-(start system)
-----
-
-See xref:api/ol-clave-automation.adoc#start[`ol.clave.automation/start`]
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L422-L428[source,window=_blank]
-
-'''
-
-[#stop]
-== stop
-
-
-
-
-[source,clojure]
-----
-(stop system)
-----
-
-See xref:api/ol-clave-automation.adoc#stop[`ol.clave.automation/stop`]
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L430-L442[source,window=_blank]
-
-'''
-
-[#started-QMARK-]
-== started?
-
-
-
-
-[source,clojure]
-----
-(started? system)
-----
-
-See xref:api/ol-clave-automation.adoc#started-QMARK-[`ol.clave.automation/started?`]
-
-[.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L444-L447[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L68-L68[source,window=_blank]
 
 '''
 
@@ -208,7 +123,97 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#lookup-cert[`ol.clave.automation/lookup-cert`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L486-L505[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L372-L391[source,window=_blank]
+
+'''
+
+[#trigger-maintenance]
+== trigger-maintenance
+
+
+
+
+[source,clojure]
+----
+(trigger-maintenance system)
+----
+
+See xref:api/ol-clave-automation.adoc#trigger-maintenance[`ol.clave.automation/trigger-maintenance`]
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1195-L1199[source,window=_blank]
+
+'''
+
+[#create]
+== create
+
+
+
+
+[source,clojure]
+----
+(create config)
+----
+
+See xref:api/ol-clave-automation.adoc#create[`ol.clave.automation/create`]
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1230-L1238[source,window=_blank]
+
+'''
+
+[#start]
+== start
+
+
+
+
+[source,clojure]
+----
+(start system)
+----
+
+See xref:api/ol-clave-automation.adoc#start[`ol.clave.automation/start`]
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1240-L1246[source,window=_blank]
+
+'''
+
+[#stop]
+== stop
+
+
+
+
+[source,clojure]
+----
+(stop system)
+----
+
+See xref:api/ol-clave-automation.adoc#stop[`ol.clave.automation/stop`]
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1248-L1260[source,window=_blank]
+
+'''
+
+[#started-QMARK-]
+== started?
+
+
+
+
+[source,clojure]
+----
+(started? system)
+----
+
+See xref:api/ol-clave-automation.adoc#started-QMARK-[`ol.clave.automation/started?`]
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1262-L1265[source,window=_blank]
 
 '''
 
@@ -226,7 +231,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#manage-domains[`ol.clave.automation/manage-domains`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1189-L1225[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1267-L1303[source,window=_blank]
 
 '''
 
@@ -244,7 +249,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#unmanage-domains[`ol.clave.automation/unmanage-domains`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1227-L1239[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1305-L1317[source,window=_blank]
 
 '''
 
@@ -262,7 +267,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#list-domains[`ol.clave.automation/list-domains`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1241-L1250[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1319-L1328[source,window=_blank]
 
 '''
 
@@ -280,7 +285,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#get-domain-status[`ol.clave.automation/get-domain-status`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1252-L1260[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1330-L1338[source,window=_blank]
 
 '''
 
@@ -298,7 +303,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#has-valid-cert-QMARK-[`ol.clave.automation/has-valid-cert?`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1262-L1265[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1340-L1343[source,window=_blank]
 
 '''
 
@@ -317,7 +322,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#subscribe-events[`ol.clave.automation/subscribe-events`].
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1267-L1272[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1345-L1350[source,window=_blank]
 
 '''
 
@@ -335,7 +340,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#unsubscribe-events[`ol.clave.automation/unsubscribe-events`].
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1274-L1277[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1352-L1355[source,window=_blank]
 
 '''
 
@@ -353,7 +358,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#renew-managed[`ol.clave.automation/renew-managed`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1279-L1292[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1357-L1370[source,window=_blank]
 
 '''
 
@@ -371,4 +376,4 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/im
 See xref:api/ol-clave-automation.adoc#revoke[`ol.clave.automation/revoke`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1294-L1332[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/system.clj#L1372-L1410[source,window=_blank]

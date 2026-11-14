@@ -3,6 +3,7 @@
   (:require
    [clojure.test :refer [deftest is testing]]
    [ol.clave.automation :as automation]
+   [ol.clave.automation.impl.decisions :as decisions]
    [ol.clave.automation.impl.events :as events]
    [ol.clave.automation.impl.system :as system]
    [ol.clave.certificate.impl.ocsp :as ocsp]
@@ -160,8 +161,7 @@
           ;; Create system with minimal required fields
           sys (create-minimal-system {:shutdown? shutdown?})]
       ;; Override maintenance interval for fast testing
-      (binding [system/*maintenance-interval-ms* 100
-                system/*maintenance-jitter-ms* 10]
+      (binding [system/*renew-check-interval-ms* 100]
         ;; Step 2: Start maintenance loop
         (let [thread (start-maintenance-loop! sys)]
           ;; Give loop time to start
@@ -188,8 +188,7 @@
     (let [shutdown? (atom false)
           sys (create-minimal-system {:shutdown? shutdown?})]
       ;; Use long sleep interval
-      (binding [system/*maintenance-interval-ms* 10000
-                system/*maintenance-jitter-ms* 0]
+      (binding [system/*renew-check-interval-ms* 10000]
         (let [thread (start-maintenance-loop! sys)]
           ;; Give loop time to start sleeping
           (Thread/sleep 100)
@@ -419,7 +418,8 @@
     (let [now (Instant/now)
           not-before (.minus now 89 ChronoUnit/DAYS)
           not-after (.plus now 30 ChronoUnit/MINUTES)
-          bundle {:managed true
+          bundle {:hash 1
+                  :managed true
                   :names ["critical.example.com"]
                   :issuer-key "test-issuer"
                   :not-before not-before
@@ -455,3 +455,166 @@
         (finally
           (.shutdown executor)
           (.awaitTermination executor 1 TimeUnit/SECONDS))))))
+
+(def fetch-ari! #'system/fetch-ari!)
+
+(def persist-command-result! #'system/persist-command-result!)
+
+(def load-ari-data #'system/load-ari-data)
+
+(def ari-renewal-info
+  {:suggested-window {:start (Instant/parse "2030-02-01T00:00:00Z")
+                      :end (Instant/parse "2030-02-03T00:00:00Z")}
+   :retry-after-ms 21600000})
+
+(defn ari-fetch-with
+  "Run `fetch-ari!` with `request-renewal-info` answered by `responses` in order.
+  An exception in `responses` is thrown. Returns `[result call-count]`."
+  [responses]
+  (let [calls (atom 0)
+        responses (vec responses)]
+    (binding [decisions/*ari-temporary-retry-delays-ms* [1 1]]
+      (with-redefs [system/request-renewal-info
+                    (fn [_ _ _]
+                      (let [response (nth responses (dec (swap! calls inc)))]
+                        (if (instance? Throwable response)
+                          (throw response)
+                          response)))]
+        [(fetch-ari! (create-minimal-system) {:domain "ari.example.com" :bundle {}})
+         @calls]))))
+
+(deftest fetch-ari-retries-temporary-errors
+  (testing "temporary errors retry until a fetch succeeds"
+    (let [timeout (java.net.http.HttpTimeoutException. "timed out")
+          [result calls] (ari-fetch-with [timeout (ex-info "x" {:status 503}) ari-renewal-info])]
+      (is (= 3 calls))
+      (is (= :success (:status result)))
+      (is (= [(Instant/parse "2030-02-01T00:00:00Z") (Instant/parse "2030-02-03T00:00:00Z")]
+             (get-in result [:ari-data :suggested-window])))))
+
+  (testing "temporary errors become long-term when the delays run out"
+    (let [timeout (java.net.http.HttpTimeoutException. "timed out")
+          before (Instant/now)
+          [result calls] (ari-fetch-with (repeat 3 timeout))
+          ^Instant retry-after (get-in result [:ari-data :retry-after])]
+      (is (= 3 calls))
+      (is (= :error (:status result)))
+      (is (not (.isBefore retry-after (.plusMillis before decisions/*ari-long-term-retry-ms*)))))))
+
+(deftest fetch-ari-does-not-retry-long-term-errors
+  (let [before (Instant/now)
+        [result calls] (ari-fetch-with [(java.net.ConnectException. "refused")])
+        ^Instant retry-after (get-in result [:ari-data :retry-after])]
+    (is (= 1 calls))
+    (is (= :error (:status result)))
+    (is (not (.isBefore retry-after (.plusMillis before decisions/*ari-long-term-retry-ms*))))
+    (is (not (.isAfter retry-after (.plusMillis (Instant/now) decisions/*ari-long-term-retry-ms*))))))
+
+(defn ari-persist-system
+  "System with fresh file storage, `cached` bundles in the cache, and a first
+  issuer different from the bundles' `issuer-b`."
+  [& cached]
+  (assoc (create-minimal-system {:cache (atom {:certs (zipmap (map :hash cached) cached) :index {}})})
+         :storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
+         :config {:issuers [{:directory-url "https://issuer-a.test/dir"}]}))
+
+(deftest ari-failure-persists-under-certificate-issuer
+  (let [current {:hash "current" :issuer-key "issuer-b"}
+        sys (ari-persist-system current)
+        retry-after (Instant/parse "2030-01-10T06:00:00Z")]
+    (persist-command-result! sys
+                             {:command :fetch-ari :domain "ari.example.com" :bundle current}
+                             {:status :error :ari-data {:retry-after retry-after}})
+    (is (= {:selected-time nil :retry-after retry-after}
+           (load-ari-data (:storage sys) "issuer-b" "ari.example.com")))))
+
+(deftest ari-result-for-replaced-certificate-is-not-persisted
+  (let [sys (ari-persist-system {:hash "current" :issuer-key "issuer-b"})]
+    (persist-command-result! sys
+                             {:command :fetch-ari :domain "ari.example.com" :bundle {:hash "replaced" :issuer-key "issuer-b"}}
+                             {:status :success :ari-data {:retry-after (Instant/parse "2030-01-01T00:00:00Z")}})
+    (is (nil? (load-ari-data (:storage sys) "issuer-b" "ari.example.com")))))
+
+(def run-renewal-tick! #'system/run-renewal-tick!)
+
+(defn renewal-tick-with
+  "Run one renewal tick over `bundle` with RenewalInfo answered by
+  `renewal-info`. Returns `{:ari-calls n :submitted [cmd ...] :cached bundle}`."
+  [bundle renewal-info]
+  (let [calls (atom 0)
+        submitted (atom [])
+        sys (ari-persist-system bundle)]
+    (with-redefs [system/request-renewal-info (fn [_ _ _] (swap! calls inc) renewal-info)
+                  system/submit-command! (fn [_ cmd] (swap! submitted conj cmd))]
+      (run-renewal-tick! sys))
+    {:ari-calls @calls
+     :submitted @submitted
+     :cached (get-in @(:cache sys) [:certs (:hash bundle)])}))
+
+(defn tick-bundle
+  "Managed bundle valid from `not-before` to `not-after`, with `ari-data`."
+  [not-before not-after ari-data]
+  {:hash "tick" :issuer-key "issuer-b" :managed true :names ["tick.example.com"]
+   :not-before not-before :not-after not-after :ari-data ari-data})
+
+(deftest renewal-tick-test
+  (let [now (Instant/now)
+        later-window {:suggested-window {:start (.plus now 30 ChronoUnit/DAYS)
+                                         :end (.plus now 31 ChronoUnit/DAYS)}
+                      :retry-after-ms 21600000}]
+    (testing "a refreshed window that is already open renews in the same tick"
+      (let [{:keys [ari-calls submitted cached]}
+            (renewal-tick-with (tick-bundle (.minus now 10 ChronoUnit/DAYS) (.plus now 80 ChronoUnit/DAYS) nil)
+                               {:suggested-window {:start (.minus now 2 ChronoUnit/DAYS)
+                                                   :end (.minus now 1 ChronoUnit/DAYS)}
+                                :retry-after-ms 21600000})]
+        (is (= 1 ari-calls))
+        (is (= [:renew-certificate] (mapv :command submitted)))
+        (is (= (:ari-data cached) (:ari-data (:bundle (first submitted)))))))
+
+    (testing "ARI is refreshed while renewal is due"
+      (let [{:keys [ari-calls submitted]}
+            (renewal-tick-with (tick-bundle (.minus now 80 ChronoUnit/DAYS) (.plus now 10 ChronoUnit/DAYS) nil)
+                               later-window)]
+        (is (= 1 ari-calls))
+        (is (= [:renew-certificate] (mapv :command submitted)))))
+
+    (testing "ARI is not fetched before its retry-after"
+      (let [{:keys [ari-calls submitted]}
+            (renewal-tick-with (tick-bundle (.minus now 10 ChronoUnit/DAYS) (.plus now 80 ChronoUnit/DAYS)
+                                            {:retry-after (.plus now 1 ChronoUnit/HOURS)})
+                               later-window)]
+        (is (= 0 ari-calls))
+        (is (empty? submitted))))))
+
+(def renewal-tick-certificate! #'system/renewal-tick-certificate!)
+
+(deftest renewal-tick-skips-a-replaced-bundle
+  (let [now (Instant/now)
+        replaced (tick-bundle (.minus now 80 ChronoUnit/DAYS) (.plus now 10 ChronoUnit/DAYS) nil)
+        successor (assoc replaced :hash "successor")
+        calls (atom 0)
+        submitted (atom [])
+        sys (ari-persist-system successor)]
+    (with-redefs [system/request-renewal-info (fn [_ _ _] (swap! calls inc) nil)
+                  system/submit-command! (fn [_ cmd] (swap! submitted conj cmd))]
+      (renewal-tick-certificate! sys replaced "tick.example.com" now))
+    (is (= 0 @calls))
+    (is (empty? @submitted))))
+
+(deftest maintenance-loop-runs-ocsp-tick-hourly
+  (let [renewal-ticks (atom 0)
+        ocsp-ticks (atom 0)
+        shutdown? (atom false)
+        sys (create-minimal-system {:shutdown? shutdown?})]
+    (binding [system/*renew-check-interval-ms* 10
+              system/*ocsp-check-interval-ms* 60000]
+      (with-redefs [system/run-renewal-tick! (fn [_] (swap! renewal-ticks inc))
+                    system/run-ocsp-tick! (fn [_] (swap! ocsp-ticks inc))]
+        (let [thread (start-maintenance-loop! sys)]
+          (Thread/sleep 200)
+          (reset! shutdown? true)
+          (.interrupt ^Thread thread)
+          (.join ^Thread thread 1000))))
+    (is (< 3 @renewal-ticks))
+    (is (= 1 @ocsp-ticks))))

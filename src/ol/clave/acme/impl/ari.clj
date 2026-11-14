@@ -16,7 +16,7 @@
   "OID for Authority Key Identifier extension per RFC 5280"
   "2.5.29.35")
 
-(def ^:private long-term-retry-ms
+(def long-term-retry-ms
   "RFC 9773 Section 4.3.3: On long-term errors, clients MUST retry after 6 hours"
   (* 6 60 60 1000))
 

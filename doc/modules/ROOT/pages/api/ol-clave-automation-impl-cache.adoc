@@ -271,6 +271,8 @@ Handles cache updates for different command types:
 - `:obtain-certificate` success: adds new certificate to cache
 - `:renew-certificate` success: removes old cert, adds new cert
 - `:fetch-ocsp` success: updates OCSP staple in existing bundle
+- `:fetch-ari` success or failure: updates ARI data in existing bundle when
+  the result carries `:ari-data`, so failures record the next fetch time
 
 Does nothing on failure (`:status :error`).
 
@@ -283,4 +285,4 @@ Does nothing on failure (`:status :error`).
 |===
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/cache.clj#L246-L283[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/automation/impl/cache.clj#L246-L285[source,window=_blank]

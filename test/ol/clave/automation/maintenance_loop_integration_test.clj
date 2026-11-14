@@ -32,8 +32,7 @@
                                                                        (.minus now 89 ChronoUnit/DAYS)
                                                                        (.plus now 1 ChronoUnit/DAYS))
                                   {:managed true})
-      (binding [system/*maintenance-interval-ms* 100
-                system/*maintenance-jitter-ms* 50]
+      (binding [system/*renew-check-interval-ms* 100]
         (let [t0 (System/currentTimeMillis)
               system (automation/create {:storage storage
                                          :issuers [{:directory-url (pebble/uri)}]

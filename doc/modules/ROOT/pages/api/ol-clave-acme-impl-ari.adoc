@@ -6,6 +6,20 @@ ARI identifier derivation helpers per RFC 9773.
 Extracts the Authority Key Identifier keyIdentifier and serial number
 from an X509Certificate and builds the unique renewal identifier string.
 
+[#long-term-retry-ms]
+== long-term-retry-ms
+
+
+
+
+
+RFC 9773 Section 4.3.3: On long-term errors, clients MUST retry after 6 hours
+
+[.api-source]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/ari.clj#L19-L21[source,window=_blank]
+
+'''
+
 [#authority-key-identifier]
 == authority-key-identifier
 

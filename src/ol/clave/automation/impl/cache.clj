@@ -250,6 +250,8 @@
   - `:obtain-certificate` success: adds new certificate to cache
   - `:renew-certificate` success: removes old cert, adds new cert
   - `:fetch-ocsp` success: updates OCSP staple in existing bundle
+  - `:fetch-ari` success or failure: updates ARI data in existing bundle when
+    the result carries `:ari-data`, so failures record the next fetch time
 
   Does nothing on failure (`:status :error`).
 
@@ -259,25 +261,25 @@
   | `cmd`    | Command descriptor with `:command` and `:bundle`    |
   | `result` | Result map with `:status` and command-specific data |"
   [cache_ cmd result]
-  (when (= :success (:status result))
+  (let [success? (= :success (:status result))]
     (case (:command cmd)
       :obtain-certificate
-      (cache-certificate cache_ (:bundle result))
+      (when success?
+        (cache-certificate cache_ (:bundle result)))
 
       :renew-certificate
-      (let [old-bundle (:bundle cmd)
-            new-bundle (:bundle result)]
-        (remove-certificate cache_ old-bundle)
-        (cache-certificate cache_ new-bundle))
+      (when success?
+        (remove-certificate cache_ (:bundle cmd))
+        (cache-certificate cache_ (:bundle result)))
 
       :fetch-ocsp
-      (update-ocsp-staple cache_
-                          (:hash (:bundle cmd))
-                          (:ocsp-response result))
+      (when success?
+        (update-ocsp-staple cache_
+                            (:hash (:bundle cmd))
+                            (:ocsp-response result)))
 
       :fetch-ari
-      (update-ari-data cache_
-                       (:hash (:bundle cmd))
-                       (:ari-data result))
+      (when-let [ari-data (:ari-data result)]
+        (update-ari-data cache_ (:hash (:bundle cmd)) ari-data))
 
       nil)))

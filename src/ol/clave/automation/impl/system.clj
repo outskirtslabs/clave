@@ -34,13 +34,18 @@
 
 ;; Internal timing constants (not user-configurable)
 ;; Tests can override with with-redefs
-(def ^:dynamic *maintenance-interval-ms*
-  "Maintenance loop interval in milliseconds (1 hour)."
-  3600000)
+(def ^:dynamic *renew-check-interval-ms*
+  "Interval between renewal ticks in milliseconds (10 minutes).
 
-(def ^:dynamic *maintenance-jitter-ms*
-  "Maximum jitter for maintenance loop (5 minutes)."
-  300000)
+  The renewal tick refreshes due ARI and submits due renewals."
+  600000)
+
+(def ^:dynamic *ocsp-check-interval-ms*
+  "Minimum interval between OCSP ticks in milliseconds (1 hour).
+
+  The OCSP tick refreshes due OCSP staples and checks that certificates
+  are still in storage."
+  3600000)
 
 (def ^:dynamic *fast-semaphore-permits*
   "Concurrent fast command permits (OCSP, ARI)."
@@ -160,12 +165,13 @@
   (try
     (let [ari-key (config/ari-storage-key issuer-key domain)]
       (when (storage/exists? storage nil ari-key)
-        (let [ari-edn (edn/read-string (storage/load-string storage nil ari-key))]
+        (let [ari-edn (edn/read-string (storage/load-string storage nil ari-key))
+              start (some-> (:suggested-window-start ari-edn) Instant/parse)
+              end (some-> (:suggested-window-end ari-edn) Instant/parse)]
           (when ari-edn
-            {:suggested-window [(some-> (:suggested-window-start ari-edn) Instant/parse)
-                                (some-> (:suggested-window-end ari-edn) Instant/parse)]
-             :selected-time (some-> (:selected-time ari-edn) Instant/parse)
-             :retry-after (some-> (:retry-after ari-edn) Instant/parse)}))))
+            (cond-> {:selected-time (some-> (:selected-time ari-edn) Instant/parse)
+                     :retry-after (some-> (:retry-after ari-edn) Instant/parse)}
+              (and start end) (assoc :suggested-window [start end]))))))
     (catch Exception _
       nil)))
 
@@ -325,126 +331,6 @@
    :data {:domain domain
           :level level
           :not-after not-after}})
-
-;;; Maintenance Cycle
-
-(defn- check-emergency-status!
-  "Log and emit event if certificate is in emergency renewal state."
-  [system bundle domain now]
-  (when-let [emergency-level (decisions/emergency-renewal? bundle now *maintenance-interval-ms*)]
-    (log/log! {:level :warn
-               :id    ::certificate-emergency
-               :data  {:domain domain
-                       :level emergency-level
-                       :not-after (:not-after bundle)}})
-    (emit-event! system (create-certificate-emergency-event domain emergency-level (:not-after bundle)))))
-
-(defn- maintain-certificate!
-  "Run normal maintenance for a certificate that exists in storage."
-  [system bundle domain now]
-  (let [resolved-config (resolve-config-with-timeout system domain *config-fn-timeout-ms*)
-        commands (decisions/check-cert-maintenance bundle resolved-config now *maintenance-interval-ms*)]
-    (log/log! {:level :trace :id ::maintenance-cert :data {:domain domain}})
-    (run! #(submit-command! system %) commands)
-    (check-emergency-status! system bundle domain now)))
-
-(defn- recover-missing-certificate!
-  "Recover a certificate that exists in cache but not in storage."
-  [system cache-atom bundle domain]
-  (log/log! {:level :debug :id ::storage-recovery :data {:domain domain}})
-  (cache/remove-certificate cache-atom bundle)
-  (submit-command! system {:command :obtain-certificate :domain domain}))
-
-(defn- run-maintenance-cycle!
-  "Execute a single maintenance cycle.
-
-  Iterates all managed certificates in the cache and checks if any
-  maintenance is needed. Submits commands for certificates that need
-  renewal or OCSP refresh.
-
-  Also checks for storage consistency: if a certificate is in the cache
-  but no longer exists in storage, triggers a re-obtain to restore it.
-
-  If config-fn takes longer than `*config-fn-timeout-ms*`, the domain
-  is skipped and a warning is logged."
-  [system]
-  (let [cache-atom (:cache system)
-        {:keys [certs]} @cache-atom
-        now (Instant/now)]
-    (log/log! {:level :trace :id ::maintenance-start})
-    (doseq [[_hash bundle] certs]
-      (when (:managed bundle)
-        (try
-          (let [domain (first (:names bundle))]
-            (if (certificate-exists-in-storage? system bundle)
-              (maintain-certificate! system bundle domain now)
-              (recover-missing-certificate! system cache-atom bundle domain)))
-          (catch Exception e
-            (log/log! {:level :error
-                       :id    ::maintenance-error
-                       :data  {:domain (first (:names bundle))}
-                       :error e})))))))
-
-(defn trigger-maintenance
-  "See [[ol.clave.automation/trigger-maintenance]]"
-  [system]
-  (run-maintenance-cycle! system))
-
-(defn- start-maintenance-loop!
-  "Starts the maintenance loop on a virtual thread.
-  Returns the thread."
-  [system]
-  (let [shutdown? (:shutdown? system)
-        thread (Thread/startVirtualThread
-                (bound-fn []
-                  (loop []
-                    (when-not @shutdown?
-                      (try
-                        (run-maintenance-cycle! system)
-                        (Thread/sleep (long (+ *maintenance-interval-ms*
-                                               (decisions/calculate-maintenance-jitter *maintenance-jitter-ms*))))
-                        (catch InterruptedException _
-                          nil))
-                      (recur)))))]
-    (reset! (:maintenance-thread system) thread)
-    thread))
-
-(defn create
-  "See [[ol.clave.automation/create]]"
-  [config]
-  (let [storage (if-let [storage (:storage config)] storage (file/file-storage))]
-    (validate-storage! storage)
-    (let [merged-config (merge (config/default-config) (assoc config :storage storage))
-          system (create-system-state merged-config)]
-      (load-all-certificates! system)
-      system)))
-
-(defn start
-  "See [[ol.clave.automation/start]]"
-  [system]
-  (when-not @(:started? system)
-    (start-maintenance-loop! system)
-    (reset! (:started? system) true))
-  system)
-
-(defn stop
-  "See [[ol.clave.automation/stop]]"
-  [system]
-  (when system
-    (reset! (:shutdown? system) true)
-    (reset! (:started? system) false)
-    (when-let [thread @(:maintenance-thread system)]
-      (.interrupt ^Thread thread))
-    (when-let [^java.util.concurrent.ExecutorService executor (:executor system)]
-      (.shutdown executor)
-      (.awaitTermination executor *shutdown-timeout-ms* java.util.concurrent.TimeUnit/MILLISECONDS))
-    (events/close! (:events system))
-    nil))
-
-(defn started?
-  "See [[ol.clave.automation/started?]]"
-  [system]
-  (boolean (and system @(:started? system))))
 
 (defn- load-cert-from-storage-for-domain
   "Try to load a certificate for a domain from storage.
@@ -924,58 +810,79 @@
 
 ;;; ARI Fetching
 
+(defn- request-renewal-info
+  "Fetch RenewalInfo for `cert` from the issuer described by `issuer-config`."
+  [system issuer-config cert]
+  (let [session (create-acme-session system issuer-config)
+        [_session renewal-info] (cmd/get-renewal-info (lease/background) session cert)]
+    renewal-info))
+
 (defn- fetch-ari!
   "Fetch ARI (ACME Renewal Information) for a certificate.
 
-  Creates a session with the issuer and fetches renewal info.
-  Returns the ARI data with selected-time calculated.
+  Retries temporary errors after each delay in
+  [[ol.clave.automation.impl.decisions/*ari-temporary-retry-delays-ms*]], then
+  treats them as long-term (RFC 9773 Section 4.3.3).
 
-  Returns {:status :success :ari-data {...}} on success.
-  Returns {:status :error :message ...} on failure."
+  Both outcomes carry `:ari-data` whose `:retry-after` is the next fetch time:
+
+  - `{:status :success :ari-data {...}}` with the fetched window.
+  - `{:status :error :message ... :ari-data {...}}` keeping the
+    previous window and scheduling the next fetch after the long-term delay."
   [system cmd]
   (let [bundle (:bundle cmd)
-        certs (:certificate bundle)
-        ^java.security.cert.X509Certificate cert (first certs)
+        ^java.security.cert.X509Certificate cert (first (:certificate bundle))
         issuer-key (:issuer-key bundle)
         issuers (get-in system [:config :issuers])
         issuer-config (or (first (filter #(= issuer-key
                                              (or (:issuer-key %)
                                                  (config/issuer-key-from-url (:directory-url %))))
                                          issuers))
-                          (first issuers))]
-    (try
-      (let [session (create-acme-session system issuer-config)
-            [_session renewal-info] (cmd/get-renewal-info (lease/background) session cert)
-            suggested-window (:suggested-window renewal-info)
-            window-vec [(:start suggested-window) (:end suggested-window)]
-            selected-time (decisions/calculate-ari-renewal-time {:suggested-window window-vec})
-            ari-data {:suggested-window window-vec
-                      :selected-time selected-time
-                      :retry-after (when-let [retry-ms (:retry-after-ms renewal-info)]
-                                     (.plusMillis (Instant/now) retry-ms))}]
-        {:status :success
-         :ari-data ari-data})
-      (catch Exception e
-        {:status :error
-         :message (ex-message e)
-         :reason (decisions/classify-error e)}))))
+                          (first issuers))
+        previous (:ari-data bundle)]
+    (loop [delays decisions/*ari-temporary-retry-delays-ms*]
+      (let [{:keys [renewal-info error]} (try
+                                           {:renewal-info (request-renewal-info system issuer-config cert)}
+                                           (catch Exception e
+                                             {:error e}))]
+        (cond
+          (nil? error)
+          {:status :success
+           :ari-data (decisions/ari-data-after-fetch previous renewal-info (Instant/now))}
+
+          (and (seq delays)
+               (= :temporary (decisions/ari-error-kind error))
+               (not @(:shutdown? system)))
+          (do
+            (log/log! {:level :debug
+                       :id    ::ari-fetch-retry
+                       :data  {:domain (:domain cmd) :retrying-in-ms (first delays)}
+                       :error error})
+            (Thread/sleep (long (first delays)))
+            (recur (rest delays)))
+
+          :else
+          {:status :error
+           :message (ex-message error)
+           :ari-data (decisions/ari-data-after-failure previous (Instant/now))})))))
 
 (defn- store-ari-data!
   "Store ARI data to persistent storage.
 
   Stores the ARI data as EDN containing suggested-window, selected-time,
   and retry-after."
-  [system domain ari-data]
+  [system cmd ari-data]
   (let [storage (:storage system)
-        issuers (get-in system [:config :issuers])
-        issuer-key (or (get-in (first issuers) [:issuer-key])
-                       (config/issuer-key-from-url (get-in (first issuers) [:directory-url])))
-        ari-key (config/ari-storage-key issuer-key domain)
+        first-issuer (first (get-in system [:config :issuers]))
+        issuer-key (or (get-in cmd [:bundle :issuer-key])
+                       (:issuer-key first-issuer)
+                       (config/issuer-key-from-url (:directory-url first-issuer)))
+        ari-key (config/ari-storage-key issuer-key (:domain cmd))
         [start end] (:suggested-window ari-data)]
     (storage/store-string storage nil ari-key
-                          (pr-str {:suggested-window-start (str start)
-                                   :suggested-window-end (str end)
-                                   :selected-time (str (:selected-time ari-data))
+                          (pr-str {:suggested-window-start (some-> start str)
+                                   :suggested-window-end (some-> end str)
+                                   :selected-time (some-> (:selected-time ari-data) str)
                                    :retry-after (some-> (:retry-after ari-data) str)}))))
 
 ;;; Command Execution
@@ -1058,8 +965,9 @@
   "Execute a command and return the result.
 
   Certificate operations (obtain/renew) are wrapped with retry logic that
-  retries on transient failures for up to 30 days. OCSP/ARI operations
-  are not retried - they rely on the next maintenance tick."
+  retries on transient failures for up to 30 days. OCSP operations are not
+  retried. They wait for the next OCSP tick. ARI fetches retry temporary
+  errors briefly, then schedule their next fetch in `:ari-data`."
   [system cmd]
   (log/log! {:level :trace :id ::execute-command :data {:command (:command cmd)}})
   (case (:command cmd)
@@ -1112,11 +1020,13 @@
 (defn- persist-command-result!
   "Persist command-specific data to storage."
   [system cmd result]
-  (when (= :success (:status result))
-    (case (:command cmd)
-      :fetch-ocsp (store-ocsp-staple! system (:domain cmd) (:ocsp-response result))
-      :fetch-ari  (store-ari-data! system (:domain cmd) (:ari-data result))
-      nil)))
+  (case (:command cmd)
+    :fetch-ocsp (when (= :success (:status result))
+                  (store-ocsp-staple! system (:domain cmd) (:ocsp-response result)))
+    :fetch-ari  (when (and (:ari-data result)
+                           (contains? (:certs @(:cache system)) (get-in cmd [:bundle :hash])))
+                  (store-ari-data! system cmd (:ari-data result)))
+    nil))
 
 (defn- queue-followup-commands!
   "Queue OCSP and ARI fetch after successful certificate operations."
@@ -1138,6 +1048,36 @@
       (emit-event! system (decisions/event-for-result cmd result))
       (persist-command-result! system cmd result)
       (queue-followup-commands! system cmd result))))
+
+(defn- complete-command!
+  "Execute `cmd` and handle its result. An exception becomes an error result."
+  [system cmd]
+  (let [command-key (decisions/command-key cmd)]
+    (try
+      (log/log! {:level :trace :id ::command-executing :data {:command-key command-key}})
+      (let [result (execute-command! system cmd)]
+        (log/log! {:level :trace :id ::command-completed :data {:command-key command-key :status (:status result)}})
+        (on-command-complete! system cmd result))
+      (catch Exception e
+        (log/log! {:level :trace :id ::command-exception :data {:command-key command-key :error (ex-message e)}})
+        ;; On error, emit a failure event instead of swallowing
+        (on-command-complete! system cmd
+                              {:status :error
+                               :message (ex-message e)
+                               :exception e
+                               :reason (decisions/classify-error e)})))))
+
+(defn- run-command!
+  "Execute `cmd` on the calling thread, unless the same command is in flight."
+  [system cmd]
+  (let [command-key (decisions/command-key cmd)
+        ^ConcurrentHashMap in-flight (:in-flight system)]
+    (if (.putIfAbsent in-flight command-key true)
+      (log/log! {:level :trace :id ::command-deduplicated :data {:command-key command-key}})
+      (try
+        (complete-command! system cmd)
+        (finally
+          (.remove in-flight command-key))))))
 
 (defn- submit-command!
   "Submit a command for async execution with deduplication.
@@ -1164,18 +1104,7 @@
                                      (.acquire ^Semaphore semaphore)
                                      (log/log! {:level :trace :id ::command-acquired-semaphore :data {:command-key command-key}})
                                      (try
-                                       (log/log! {:level :trace :id ::command-executing :data {:command-key command-key}})
-                                       (let [result (execute-command! system cmd)]
-                                         (log/log! {:level :trace :id ::command-completed :data {:command-key command-key :status (:status result)}})
-                                         (on-command-complete! system cmd result))
-                                       (catch Exception e
-                                         (log/log! {:level :trace :id ::command-exception :data {:command-key command-key :error (ex-message e)}})
-                                         ;; On error, emit a failure event instead of swallowing
-                                         (on-command-complete! system cmd
-                                                               {:status :error
-                                                                :message (ex-message e)
-                                                                :exception e
-                                                                :reason (decisions/classify-error e)}))
+                                       (complete-command! system cmd)
                                        (finally
                                          (.release ^Semaphore semaphore)))
                                      (finally
@@ -1185,6 +1114,155 @@
             ;; Executor is shutdown - remove from in-flight and silently ignore
             ;; This is expected during system shutdown
             (.remove in-flight command-key)))))))
+
+;;; Maintenance Cycle
+
+(defn- check-emergency-status!
+  "Log and emit event if certificate is in emergency renewal state."
+  [system bundle domain now]
+  (when-let [emergency-level (decisions/emergency-renewal? bundle now *renew-check-interval-ms*)]
+    (log/log! {:level :warn
+               :id    ::certificate-emergency
+               :data  {:domain domain
+                       :level emergency-level
+                       :not-after (:not-after bundle)}})
+    (emit-event! system (create-certificate-emergency-event domain emergency-level (:not-after bundle)))))
+
+(defn- recover-missing-certificate!
+  "Recover a certificate that exists in cache but not in storage."
+  [system cache-atom bundle domain]
+  (log/log! {:level :debug :id ::storage-recovery :data {:domain domain}})
+  (cache/remove-certificate cache-atom bundle)
+  (submit-command! system {:command :obtain-certificate :domain domain}))
+
+(defn- renewal-tick-certificate!
+  "Refresh ARI for `bundle` when due, then submit its renewal when due.
+
+  The ARI fetch runs on the calling thread, so a refreshed window decides
+  renewal in the same tick. Does nothing once `bundle` has left the cache,
+  for example because a renewal replaced it during this tick."
+  [system bundle domain now]
+  (let [cached #(get-in @(:cache system) [:certs (:hash bundle)])]
+    (when-let [bundle (cached)]
+      ;; A config-fn that throws or times out skips the domain.
+      (resolve-config-with-timeout system domain *config-fn-timeout-ms*)
+      (when (decisions/needs-ari-refresh? bundle now)
+        (run-command! system {:command :fetch-ari :domain domain :bundle bundle}))
+      (when-let [bundle (cached)]
+        (when (decisions/needs-renewal? bundle now *renew-check-interval-ms*)
+          (submit-command! system {:command :renew-certificate :domain domain :bundle bundle}))
+        (check-emergency-status! system bundle domain now)))))
+
+(defn- ocsp-tick-certificate!
+  "Submit an OCSP refresh for `bundle` when due.
+
+  Also checks storage consistency: if the certificate is in the cache but no
+  longer in storage, triggers a re-obtain to restore it."
+  [system bundle domain now]
+  (if (certificate-exists-in-storage? system bundle)
+    (let [resolved-config (resolve-config-with-timeout system domain *config-fn-timeout-ms*)]
+      (when (decisions/needs-ocsp-refresh? bundle resolved-config now)
+        (submit-command! system {:command :fetch-ocsp :domain domain :bundle bundle})))
+    (recover-missing-certificate! system (:cache system) bundle domain)))
+
+(defn- run-tick!
+  "Run `certificate-fn` for each managed certificate in the cache, one at a time.
+
+  `certificate-fn` takes `[system bundle domain now]`. An exception, including
+  a config-fn timeout, is logged and skips only that certificate. Stops early
+  on shutdown."
+  [system tick certificate-fn]
+  (let [now (Instant/now)]
+    (log/log! {:level :trace :id ::maintenance-tick :data {:tick tick}})
+    (doseq [[_hash bundle] (:certs @(:cache system))
+            :while (not @(:shutdown? system))
+            :when (:managed bundle)]
+      (let [domain (first (:names bundle))]
+        (try
+          (certificate-fn system bundle domain now)
+          (catch Exception e
+            (log/log! {:level :error
+                       :id    ::maintenance-error
+                       :data  {:tick tick :domain domain}
+                       :error e})))))))
+
+(defn- run-renewal-tick! [system]
+  (run-tick! system :renewal renewal-tick-certificate!))
+
+(defn- run-ocsp-tick! [system]
+  (run-tick! system :ocsp ocsp-tick-certificate!))
+
+(defn trigger-maintenance
+  "See [[ol.clave.automation/trigger-maintenance]]"
+  [system]
+  (run-renewal-tick! system)
+  (run-ocsp-tick! system))
+
+(defn- start-maintenance-loop!
+  "Starts the maintenance loop on a virtual thread.
+
+  Runs the renewal tick every [[*renew-check-interval-ms*]], and the OCSP tick
+  with it once [[*ocsp-check-interval-ms*]] has passed since the last one.
+  Returns the thread."
+  [system]
+  (let [shutdown? (:shutdown? system)
+        thread (Thread/startVirtualThread
+                (bound-fn []
+                  (loop [last-ocsp-ms nil]
+                    (when-not @shutdown?
+                      (let [now-ms (System/currentTimeMillis)
+                            ocsp? (or (nil? last-ocsp-ms)
+                                      (<= *ocsp-check-interval-ms* (- now-ms last-ocsp-ms)))]
+                        (try
+                          (run-renewal-tick! system)
+                          (when ocsp?
+                            (run-ocsp-tick! system))
+                          ;; An interrupt from stop can be consumed by an inline
+                          ;; command, so check shutdown before sleeping.
+                          (when-not @shutdown?
+                            (Thread/sleep (long *renew-check-interval-ms*)))
+                          (catch InterruptedException _
+                            nil))
+                        (recur (if ocsp? now-ms last-ocsp-ms)))))))]
+    (reset! (:maintenance-thread system) thread)
+    thread))
+
+(defn create
+  "See [[ol.clave.automation/create]]"
+  [config]
+  (let [storage (if-let [storage (:storage config)] storage (file/file-storage))]
+    (validate-storage! storage)
+    (let [merged-config (merge (config/default-config) (assoc config :storage storage))
+          system (create-system-state merged-config)]
+      (load-all-certificates! system)
+      system)))
+
+(defn start
+  "See [[ol.clave.automation/start]]"
+  [system]
+  (when-not @(:started? system)
+    (start-maintenance-loop! system)
+    (reset! (:started? system) true))
+  system)
+
+(defn stop
+  "See [[ol.clave.automation/stop]]"
+  [system]
+  (when system
+    (reset! (:shutdown? system) true)
+    (reset! (:started? system) false)
+    (when-let [thread @(:maintenance-thread system)]
+      (.interrupt ^Thread thread))
+    (when-let [^java.util.concurrent.ExecutorService executor (:executor system)]
+      (.shutdown executor)
+      (.awaitTermination executor *shutdown-timeout-ms* java.util.concurrent.TimeUnit/MILLISECONDS))
+    (events/close! (:events system))
+    nil))
+
+(defn started?
+  "See [[ol.clave.automation/started?]]"
+  [system]
+  (boolean (and system @(:started? system))))
 
 (defn manage-domains
   "See [[ol.clave.automation/manage-domains]]"
@@ -1235,7 +1313,7 @@
       (.remove in-flight [:obtain-certificate domain])
       (.remove in-flight [:renew-certificate domain])
       (.remove in-flight [:fetch-ocsp domain])
-      (.remove in-flight [:check-ari domain])
+      (.remove in-flight [:fetch-ari domain])
       (emit-event! system (create-domain-removed-event domain)))))
 
 (defn list-domains

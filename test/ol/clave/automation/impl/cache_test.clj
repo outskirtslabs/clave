@@ -185,7 +185,33 @@
       (cache/handle-command-result cache-atom
                                    {:command :fetch-ocsp :bundle bundle}
                                    {:status :error})
-      (is (nil? (get-in @cache-atom [:certs "abc" :ocsp-staple]))))))
+      (is (nil? (get-in @cache-atom [:certs "abc" :ocsp-staple])))))
+
+  (testing "fetch-ari success updates ARI data"
+    (let [bundle (make-bundle {:hash "abc" :names ["example.com"]})
+          cache-atom (atom {:certs {"abc" bundle} :index {"example.com" ["abc"]} :capacity nil})
+          ari-data {:selected-time (Instant/parse "2026-02-02T00:00:00Z")
+                    :retry-after (Instant/parse "2026-01-10T06:00:00Z")}]
+      (cache/handle-command-result cache-atom
+                                   {:command :fetch-ari :bundle bundle}
+                                   {:status :success :ari-data ari-data})
+      (is (= ari-data (get-in @cache-atom [:certs "abc" :ari-data])))))
+
+  (testing "fetch-ari failure records the next fetch time"
+    (let [bundle (make-bundle {:hash "abc" :names ["example.com"]})
+          cache-atom (atom {:certs {"abc" bundle} :index {"example.com" ["abc"]} :capacity nil})
+          ari-data {:retry-after (Instant/parse "2026-01-10T06:00:00Z")}]
+      (cache/handle-command-result cache-atom
+                                   {:command :fetch-ari :bundle bundle}
+                                   {:status :error :ari-data ari-data})
+      (is (= ari-data (get-in @cache-atom [:certs "abc" :ari-data])))))
+
+  (testing "fetch-ari for an uncached certificate leaves cache unchanged"
+    (let [cache-atom (atom {:certs {} :index {} :capacity nil})]
+      (cache/handle-command-result cache-atom
+                                   {:command :fetch-ari :bundle {:hash "gone"}}
+                                   {:status :success :ari-data {:retry-after (Instant/now)}})
+      (is (= {} (:certs @cache-atom))))))
 
 (deftest eviction-test
   (testing "evicts when at capacity"

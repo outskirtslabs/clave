@@ -5,7 +5,7 @@
   (:import
    [java.time Duration Instant]))
 
-(def ^:private test-maintenance-interval-ms 3600000)
+(def test-check-interval-ms 3600000)
 
 (defn- make-bundle
   [{:keys [not-before not-after names ocsp-staple ari-data]
@@ -20,14 +20,14 @@
   (let [b90 (make-bundle {:not-before "2026-01-01T00:00:00Z"
                           :not-after "2026-04-01T00:00:00Z"})]
     (testing "false when >1/3 lifetime remaining"
-      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-01-01T00:00:00Z") test-maintenance-interval-ms)))
-      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-01-31T00:00:00Z") test-maintenance-interval-ms)))
-      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-02-25T00:00:00Z") test-maintenance-interval-ms))))
+      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-01-01T00:00:00Z") test-check-interval-ms)))
+      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-01-31T00:00:00Z") test-check-interval-ms)))
+      (is (false? (decisions/needs-renewal? b90 (Instant/parse "2026-02-25T00:00:00Z") test-check-interval-ms))))
 
     (testing "true when <1/3 lifetime remaining"
-      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-03-04T00:00:00Z") test-maintenance-interval-ms)))
-      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-03-22T00:00:00Z") test-maintenance-interval-ms)))
-      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-04-01T00:00:00Z") test-maintenance-interval-ms)))))
+      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-03-04T00:00:00Z") test-check-interval-ms)))
+      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-03-22T00:00:00Z") test-check-interval-ms)))
+      (is (true? (decisions/needs-renewal? b90 (Instant/parse "2026-04-01T00:00:00Z") test-check-interval-ms)))))
 
   (testing "ARI triggers renewal"
     (let [now (Instant/parse "2026-01-16T00:00:00Z")
@@ -39,16 +39,16 @@
                                      :ari-data {:selected-time (Instant/parse "2026-03-15T00:00:00Z")}})
           b-no-ari (make-bundle {:not-before "2026-01-01T00:00:00Z"
                                  :not-after "2026-04-01T00:00:00Z"})]
-      (is (true? (decisions/needs-renewal? b-ari-past now test-maintenance-interval-ms)))
-      (is (false? (decisions/needs-renewal? b-ari-future now test-maintenance-interval-ms)))
-      (is (false? (decisions/needs-renewal? b-no-ari now test-maintenance-interval-ms)))))
+      (is (true? (decisions/needs-renewal? b-ari-past now test-check-interval-ms)))
+      (is (false? (decisions/needs-renewal? b-ari-future now test-check-interval-ms)))
+      (is (false? (decisions/needs-renewal? b-no-ari now test-check-interval-ms)))))
 
   (testing "emergency <5% overrides ARI"
     (let [b (make-bundle {:not-before "2026-01-01T00:00:00Z"
                           :not-after "2026-04-01T00:00:00Z"
                           :ari-data {:selected-time (Instant/parse "2026-05-01T00:00:00Z")}})]
-      (is (true? (decisions/needs-renewal? b (Instant/parse "2026-03-28T00:00:00Z") test-maintenance-interval-ms)))
-      (is (true? (decisions/needs-renewal? b (Instant/parse "2026-03-22T00:00:00Z") test-maintenance-interval-ms))))))
+      (is (true? (decisions/needs-renewal? b (Instant/parse "2026-03-28T00:00:00Z") test-check-interval-ms)))
+      (is (true? (decisions/needs-renewal? b (Instant/parse "2026-03-22T00:00:00Z") test-check-interval-ms))))))
 
 (deftest emergency-renewal?-test
   (let [b90 (make-bundle {:not-before "2026-01-01T00:00:00Z"
@@ -120,37 +120,103 @@
         (is (false? (decisions/needs-ocsp-refresh? b-6d cfg-on now)))
         (is (true? (decisions/needs-ocsp-refresh? b-8d cfg-on now)))))))
 
-(deftest check-cert-maintenance-test
-  (let [b90 (make-bundle {:not-before "2026-01-01T00:00:00Z"
-                          :not-after "2026-04-01T00:00:00Z"})
-        cfg-on {:ocsp {:enabled true}}
-        cfg-off {:ocsp {:enabled false}}]
-    (testing "empty when valid with fresh OCSP"
-      (let [now (Instant/parse "2026-01-15T00:00:00Z")
-            b (make-bundle {:not-before "2026-01-01T00:00:00Z"
-                            :not-after "2026-04-01T00:00:00Z"
-                            :ocsp-staple {:this-update (.minus now (Duration/ofHours 1))
-                                          :next-update (.plus now (Duration/ofHours 9))}})]
-        (is (empty? (decisions/check-cert-maintenance b cfg-on now test-maintenance-interval-ms)))))
+(deftest needs-ari-refresh?-test
+  (let [bundle (fn [ari-data]
+                 (make-bundle {:not-before "2026-01-01T00:00:00Z"
+                               :not-after "2026-04-01T00:00:00Z"
+                               :ari-data ari-data}))
+        retry-after (Instant/parse "2026-01-15T00:00:00Z")]
+    (testing "true when no ARI data exists"
+      (is (true? (decisions/needs-ari-refresh? (bundle nil) (Instant/parse "2026-01-02T00:00:00Z")))))
 
-    (testing "returns renew when needed"
-      (let [cmds (decisions/check-cert-maintenance b90 cfg-off (Instant/parse "2026-03-10T00:00:00Z") test-maintenance-interval-ms)]
-        (is (= [{:command :renew-certificate :domain "test.example.com" :bundle b90}] cmds))))
+    (testing "true when ARI data has no next fetch time"
+      (is (true? (decisions/needs-ari-refresh? (bundle {:selected-time retry-after}) (Instant/parse "2026-01-02T00:00:00Z")))))
 
-    (testing "returns fetch-ocsp when needed"
-      (let [cmds (decisions/check-cert-maintenance b90 cfg-on (Instant/parse "2026-01-15T00:00:00Z") test-maintenance-interval-ms)]
-        (is (some #(= :fetch-ocsp (:command %)) cmds))))
+    (testing "false before retry-after"
+      (is (false? (decisions/needs-ari-refresh? (bundle {:retry-after retry-after}) (Instant/parse "2026-01-14T23:59:59Z")))))
 
-    (testing "returns both when needed"
-      (let [cmds (decisions/check-cert-maintenance b90 cfg-on (Instant/parse "2026-03-10T00:00:00Z") test-maintenance-interval-ms)]
-        (is (= 2 (count cmds)))
-        (is (some #(= :renew-certificate (:command %)) cmds))
-        (is (some #(= :fetch-ocsp (:command %)) cmds))))))
+    (testing "true at and after retry-after"
+      (is (true? (decisions/needs-ari-refresh? (bundle {:retry-after retry-after}) retry-after)))
+      (is (true? (decisions/needs-ari-refresh? (bundle {:retry-after retry-after}) (Instant/parse "2026-01-16T00:00:00Z")))))
+
+    (testing "false for an expired certificate"
+      (is (false? (decisions/needs-ari-refresh? (bundle {:retry-after retry-after}) (Instant/parse "2026-04-01T00:00:00Z"))))
+      (is (false? (decisions/needs-ari-refresh? (bundle nil) (Instant/parse "2026-04-02T00:00:00Z")))))))
+
+(deftest ari-error-kind-test
+  (testing "timeouts are temporary"
+    (is (= :temporary (decisions/ari-error-kind (java.net.SocketTimeoutException. "read timed out"))))
+    (is (= :temporary (decisions/ari-error-kind (java.net.http.HttpTimeoutException. "request timed out"))))
+    (is (= :temporary (decisions/ari-error-kind (java.net.http.HttpConnectTimeoutException. "connect timed out")))))
+
+  (testing "timeouts wrapped by the HTTP layer are temporary"
+    (is (= :temporary (decisions/ari-error-kind
+                       (ex-info "Failed to fetch renewal information" {:attempt 3}
+                                (ex-info "HTTP request failed" {:attempt 3}
+                                         (java.net.http.HttpTimeoutException. "request timed out")))))))
+
+  (testing "5xx responses are temporary"
+    (is (= :temporary (decisions/ari-error-kind (ex-info "x" {:status 500}))))
+    (is (= :temporary (decisions/ari-error-kind (ex-info "x" {:status 503})))))
+
+  (testing "other failures are long-term"
+    (is (= :long-term (decisions/ari-error-kind (java.net.ConnectException. "refused"))))
+    (is (= :long-term (decisions/ari-error-kind (java.net.UnknownHostException. "no such host"))))
+    (is (= :long-term (decisions/ari-error-kind (ex-info "x" {:status 404}))))
+    (is (= :long-term (decisions/ari-error-kind (ex-info "x" {:status 429}))))
+    (is (= :long-term (decisions/ari-error-kind (ex-info "missing Retry-After" {:retry-after-ms 21600000}))))))
+
+(deftest ari-data-after-fetch-test
+  (let [now (Instant/parse "2026-01-10T00:00:00Z")
+        start (Instant/parse "2026-02-01T00:00:00Z")
+        end (Instant/parse "2026-02-03T00:00:00Z")
+        renewal-info {:suggested-window {:start start :end end}
+                      :retry-after-ms 21600000}]
+    (testing "records the window and the next fetch time"
+      (let [ari-data (decisions/ari-data-after-fetch nil renewal-info now)]
+        (is (= [start end] (:suggested-window ari-data)))
+        (is (= (Instant/parse "2026-01-10T06:00:00Z") (:retry-after ari-data)))))
+
+    (testing "uses Retry-After as sent"
+      (is (= (Instant/parse "2026-01-10T00:00:30Z")
+             (:retry-after (decisions/ari-data-after-fetch nil (assoc renewal-info :retry-after-ms 30000) now))))
+      (is (= (Instant/parse "2026-01-17T00:00:00Z")
+             (:retry-after (decisions/ari-data-after-fetch nil (assoc renewal-info :retry-after-ms (* 7 86400000)) now)))))
+
+    (testing "keeps the previous selected time for an unchanged window"
+      (let [previous {:suggested-window [start end]
+                      :selected-time (Instant/parse "2026-02-02T00:00:00Z")}]
+        (is (= (:selected-time previous)
+               (:selected-time (decisions/ari-data-after-fetch previous renewal-info now))))))
+
+    (testing "selects a new time inside a changed window"
+      (let [previous {:suggested-window [start (Instant/parse "2026-02-04T00:00:00Z")]
+                      :selected-time (Instant/parse "2026-02-03T12:00:00Z")}
+            selected (:selected-time (decisions/ari-data-after-fetch previous renewal-info now))]
+        (is (not (.isBefore ^Instant selected start)))
+        (is (not (.isAfter ^Instant selected end)))))))
+
+(deftest ari-data-after-failure-test
+  (let [now (Instant/parse "2026-01-10T00:00:00Z")]
+    (testing "schedules the next fetch after the long-term delay"
+      (is (= {:retry-after (Instant/parse "2026-01-10T06:00:00Z")}
+             (decisions/ari-data-after-failure nil now))))
+
+    (testing "keeps the previous window and selected time"
+      (let [previous {:suggested-window [(Instant/parse "2026-02-01T00:00:00Z") (Instant/parse "2026-02-03T00:00:00Z")]
+                      :selected-time (Instant/parse "2026-02-02T00:00:00Z")
+                      :retry-after (Instant/parse "2026-01-09T00:00:00Z")}]
+        (is (= (assoc previous :retry-after (Instant/parse "2026-01-10T06:00:00Z"))
+               (decisions/ari-data-after-failure previous now)))))
+
+    (testing "honors a rebound long-term delay"
+      (binding [decisions/*ari-long-term-retry-ms* 3600000]
+        (is (= (Instant/parse "2026-01-10T01:00:00Z")
+               (:retry-after (decisions/ari-data-after-failure nil now))))))))
 
 (deftest fast-command?-test
   (testing "fast commands"
     (is (true? (decisions/fast-command? {:command :fetch-ocsp})))
-    (is (true? (decisions/fast-command? {:command :check-ari})))
     (is (true? (decisions/fast-command? {:command :fetch-ari}))))
   (testing "slow commands"
     (is (false? (decisions/fast-command? {:command :obtain-certificate})))
@@ -300,24 +366,24 @@
       (is (true? (decisions/ari-suggests-renewal?
                   (b90 {:selected-time (Instant/parse "2026-01-14T00:00:00Z")})
                   (Instant/parse "2026-01-15T00:00:00Z")
-                  test-maintenance-interval-ms))))
+                  test-check-interval-ms))))
 
     (testing "selected-time future does not trigger"
       (is (false? (decisions/ari-suggests-renewal?
                    (b90 {:selected-time (Instant/parse "2026-01-20T00:00:00Z")})
                    (Instant/parse "2026-01-15T00:00:00Z")
-                   test-maintenance-interval-ms))))
+                   test-check-interval-ms))))
 
     (testing "no ari-data returns false"
       (is (false? (decisions/ari-suggests-renewal?
                    (b90 nil)
                    (Instant/parse "2026-01-15T00:00:00Z")
-                   test-maintenance-interval-ms))))
+                   test-check-interval-ms))))
 
     (testing "cutoff is selected-time minus interval"
       (let [b (b90 {:selected-time (Instant/parse "2026-01-20T00:00:00Z")})]
-        (is (true? (decisions/ari-suggests-renewal? b (Instant/parse "2026-01-19T23:30:00Z") test-maintenance-interval-ms)))
-        (is (false? (decisions/ari-suggests-renewal? b (Instant/parse "2026-01-19T22:00:00Z") test-maintenance-interval-ms)))))))
+        (is (true? (decisions/ari-suggests-renewal? b (Instant/parse "2026-01-19T23:30:00Z") test-check-interval-ms)))
+        (is (false? (decisions/ari-suggests-renewal? b (Instant/parse "2026-01-19T22:00:00Z") test-check-interval-ms)))))))
 
 (deftest short-lived-cert?-test
   (testing "short-lived (< 7 days)"
@@ -327,33 +393,12 @@
     (is (false? (decisions/short-lived-cert? (make-bundle {:not-before "2026-01-01T00:00:00Z" :not-after "2026-04-01T00:00:00Z"}))))
     (is (false? (decisions/short-lived-cert? (make-bundle {:not-before "2026-01-01T00:00:00Z" :not-after "2026-01-11T00:00:00Z"}))))))
 
-(deftest calculate-maintenance-jitter-test
-  (let [max-jitter 300000]
-    (testing "1-arity within bounds"
-      (dotimes [_ 10]
-        (let [j (decisions/calculate-maintenance-jitter max-jitter)]
-          (is (and (>= j 0) (< j max-jitter))))))
-
-    (testing "2-arity within bounds"
-      (let [rng (java.util.Random. 42)]
-        (dotimes [_ 10]
-          (let [j (decisions/calculate-maintenance-jitter max-jitter rng)]
-            (is (and (>= j 0) (< j max-jitter)))))))
-
-    (testing "2-arity deterministic with same seed"
-      (is (= (decisions/calculate-maintenance-jitter max-jitter (java.util.Random. 123))
-             (decisions/calculate-maintenance-jitter max-jitter (java.util.Random. 123)))))
-
-    (testing "2-arity different seeds produce different results"
-      (is (not= (decisions/calculate-maintenance-jitter max-jitter (java.util.Random. 1))
-                (decisions/calculate-maintenance-jitter max-jitter (java.util.Random. 2)))))))
-
 (deftest command-key-test
   (testing "generates [command domain] keys"
     (is (= [:obtain-certificate "example.com"] (decisions/command-key {:command :obtain-certificate :domain "example.com"})))
     (is (= [:renew-certificate "example.com"] (decisions/command-key {:command :renew-certificate :domain "example.com"})))
     (is (= [:fetch-ocsp "example.com"] (decisions/command-key {:command :fetch-ocsp :domain "example.com"})))
-    (is (= [:check-ari "example.com"] (decisions/command-key {:command :check-ari :domain "example.com"}))))
+    (is (= [:fetch-ari "example.com"] (decisions/command-key {:command :fetch-ari :domain "example.com"}))))
 
   (testing "same command+domain = same key"
     (is (= (decisions/command-key {:command :obtain-certificate :domain "example.com"})

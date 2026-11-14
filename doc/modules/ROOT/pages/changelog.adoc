@@ -19,7 +19,18 @@ This project uses https://www.taoensso.com/break-versioning[*Break Versioning*].
 * Disconnect only overflowing subscribers, and deliver event-shaped subscription, overflow, and system shutdown notifications.
 * Replace the two-argument polling-only `ol.clave.ext.common/wait-for-certificates` API with a five-argument event-aware waiter; callers must subscribe before `manage-domains` and unsubscribe in `finally`, and Aleph and Ring Jetty now report structured permanent initial failures immediately.
 * Make post-issuance ARI fetching automatic and remove the automation-layer `:ari` configuration option.
+* Refresh ARI on the RFC 9773 schedule: refetch after `Retry-After`, retry timeouts and 5xx responses with backoff, wait 6 hours after long-term errors, and stop checking certificates that are expired or replaced. A refreshed window that moves earlier triggers renewal in the same check.
+* Check renewals and ARI every 10 minutes and OCSP every hour, without random jitter.
 * Replace the vendored Babashka HTTP client and interceptor chain with `java.net.http`; `:http-client` now accepts a `java.net.http.HttpClient` directly.
+
+=== Fixed
+
+* Store ARI data under the issuing CA's storage path instead of the first configured issuer's, and drop ARI results for certificates that were replaced while the fetch ran.
+* Remove duplicate IP address SANs from generated CSRs. Equal IP addresses, including differently written IPv6 addresses, previously produced repeated SAN entries.
+** For example, `["2001:db8::1" "2001:DB8:0:0::1"]` produced two SANs, both `2001:db8:0:0:0:0:0:1`; it now produces one.
+* Accept internationalized wildcard SANs such as `*.münchen.example`, which CSR generation previously rejected.
+* Reject DNS SANs with an all-numeric top-level label such as `999.1.1.1` (RFC 1123), with `--` in the third and fourth positions of a label that does not start with `xn--` (RFC 5890), or with a trailing root dot left after normalization. Wildcard names now count their `*.` prefix toward the 253-octet limit.
+* Reject IPv6 SANs with a scope zone such as `fe80::1%eth0`. A certificate IP SAN holds only the address, so the zone was dropped, and whether the address was accepted at all depended on the host's network interfaces.
 
 == `v0.0.1` (2026-XX-XX)
 

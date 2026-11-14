@@ -268,6 +268,17 @@
   [host]
   (challtestsrv-post "/del-tlsalpn01" {:host host}))
 
+(defn set-renewal-info
+  "Override Pebble's ARI response for the certificate in `cert-pem`.
+  `ari-response` is a map encoded as the RenewalInfo JSON body."
+  [cert-pem ari-response]
+  (http/request {:client http-client-opts
+                 :uri (management-uri "/set-renewal-info/")
+                 :method :post
+                 :headers {"content-type" "application/json"}
+                 :body (json/write-str {:Certificate cert-pem
+                                        :ARIResponse (json/write-str ari-response)})}))
+
 (defn wait-for-pebble
   "Wait until Pebble responds to the directory endpoint.
 

@@ -279,7 +279,6 @@
     "start" "start",
     "started?" "started-QMARK-",
     "stop" "stop",
-    "submit-command!" "submit-command-BANG-",
     "subscribe-events" "subscribe-events",
     "trigger-maintenance" "trigger-maintenance",
     "unmanage-domains" "unmanage-domains",

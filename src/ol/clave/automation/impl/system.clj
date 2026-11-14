@@ -64,9 +64,6 @@
   If config-fn takes longer than this, the domain is skipped."
   5000)
 
-;; Forward declaration for functions that have cyclic dependencies
-(declare submit-command!)
-
 (def ^:private storage-test-key
   "Key used for storage validation on startup."
   ".clave-storage-test")
@@ -801,9 +798,9 @@
   "Handle certificate revocation detected via OCSP.
 
   Emits revocation event, archives key if compromised, evicts from cache,
-  deletes from storage, and triggers automatic renewal.
+  and deletes from storage. Returns the command that obtains a replacement.
 
-  Sets `:skip-ocsp-fetch` on the renewal command to prevent infinite loops
+  Sets `:skip-ocsp-fetch` on that command to prevent infinite loops
   if the OCSP responder continues returning revoked status."
   [system domain bundle ocsp-response]
   (let [key-compromise? (= 1 (:revocation-reason ocsp-response))]
@@ -813,9 +810,9 @@
     (cache/remove-certificate (:cache system) bundle)
     (when-let [issuer-key (:issuer-key bundle)]
       (delete-certificate-from-storage! (:storage system) issuer-key domain))
-    (submit-command! system {:command         :obtain-certificate
-                             :domain          domain
-                             :skip-ocsp-fetch true})))
+    {:command         :obtain-certificate
+     :domain          domain
+     :skip-ocsp-fetch true}))
 
 ;;; ARI Fetching
 
@@ -1033,29 +1030,34 @@
                   (store-ari-data! system cmd (:ari-data result)))
     nil))
 
-(defn- queue-followup-commands!
-  "Queue OCSP and ARI fetch after successful certificate operations."
+(defn- followup-commands
+  "Return the OCSP and ARI fetches to run after a successful certificate operation."
   [system cmd result]
   (let [bundle (:bundle result)
         domain (:domain cmd)]
-    (when (should-fetch-ocsp? system cmd result)
-      (submit-command! system {:command :fetch-ocsp :domain domain :bundle bundle}))
-    (when (should-fetch-ari? cmd result)
-      (submit-command! system {:command :fetch-ari :domain domain :bundle bundle}))))
+    (cond-> []
+      (should-fetch-ocsp? system cmd result)
+      (conj {:command :fetch-ocsp :domain domain :bundle bundle})
+      (should-fetch-ari? cmd result)
+      (conj {:command :fetch-ari :domain domain :bundle bundle}))))
 
 (defn- on-command-complete!
-  "Handle command completion - update cache and emit event."
+  "Handle command completion - update cache and emit event.
+
+  Returns the commands to submit next."
   [system cmd result]
   (if (ocsp-indicates-revocation? cmd result)
-    (handle-ocsp-revocation! system (:domain cmd) (:bundle cmd) (:ocsp-response result))
+    [(handle-ocsp-revocation! system (:domain cmd) (:bundle cmd) (:ocsp-response result))]
     (do
       (cache/handle-command-result (:cache system) cmd result)
       (emit-event! system (decisions/event-for-result cmd result))
       (persist-command-result! system cmd result)
-      (queue-followup-commands! system cmd result))))
+      (followup-commands system cmd result))))
 
 (defn- complete-command!
-  "Execute `cmd` and handle its result. An exception becomes an error result."
+  "Execute `cmd` and handle its result. An exception becomes an error result.
+
+  Returns the commands to submit next."
   [system cmd]
   (let [command-key (decisions/command-key cmd)]
     (try
@@ -1071,18 +1073,6 @@
                                :message (ex-message e)
                                :exception e
                                :reason (decisions/classify-error e)})))))
-
-(defn- run-command!
-  "Execute `cmd` on the calling thread, unless the same command is in flight."
-  [system cmd]
-  (let [command-key (decisions/command-key cmd)
-        ^ConcurrentHashMap in-flight (:in-flight system)]
-    (if (.putIfAbsent in-flight command-key true)
-      (log/log! {:level :trace :id ::command-deduplicated :data {:command-key command-key}})
-      (try
-        (complete-command! system cmd)
-        (finally
-          (.remove in-flight command-key))))))
 
 (defn- submit-command!
   "Submit a command for async execution with deduplication.
@@ -1108,10 +1098,11 @@
                                      (log/log! {:level :trace :id ::command-waiting-semaphore :data {:command-key command-key}})
                                      (.acquire ^Semaphore semaphore)
                                      (log/log! {:level :trace :id ::command-acquired-semaphore :data {:command-key command-key}})
-                                     (try
-                                       (complete-command! system cmd)
-                                       (finally
-                                         (.release ^Semaphore semaphore)))
+                                     (doseq [next-cmd (try
+                                                        (complete-command! system cmd)
+                                                        (finally
+                                                          (.release ^Semaphore semaphore)))]
+                                       (submit-command! system next-cmd))
                                      (finally
                                        (.remove in-flight command-key))))]
                      (reify Runnable (run [_] (task-fn)))))
@@ -1119,6 +1110,19 @@
             ;; Executor is shutdown - remove from in-flight and silently ignore
             ;; This is expected during system shutdown
             (.remove in-flight command-key)))))))
+
+(defn- run-command!
+  "Execute `cmd` on the calling thread, unless the same command is in flight."
+  [system cmd]
+  (let [command-key (decisions/command-key cmd)
+        ^ConcurrentHashMap in-flight (:in-flight system)]
+    (if (.putIfAbsent in-flight command-key true)
+      (log/log! {:level :trace :id ::command-deduplicated :data {:command-key command-key}})
+      (doseq [next-cmd (try
+                         (complete-command! system cmd)
+                         (finally
+                           (.remove in-flight command-key)))]
+        (submit-command! system next-cmd)))))
 
 ;;; Maintenance Cycle
 

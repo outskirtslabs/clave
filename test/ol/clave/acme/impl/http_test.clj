@@ -35,27 +35,14 @@
       (is (nil? (http/parse-http-time "   "))))))
 
 (deftest retry-after-time-parsing
-  (let [date-header "Wed, 29 Oct 2025 11:59:00 GMT"]
-    (testing "Delta-seconds header uses response Date baseline"
-      (let [resp {:headers {"retry-after" "30"
-                            "date" date-header}}
-            expected (Instant/parse "2025-10-29T11:59:30Z")]
-        (is (= expected (http/retry-after-header->instant resp)))
-        (is (= expected (http/retry-after-time resp)))))
-    (testing "Delta-seconds without Date falls back to clock"
-      (let [resp {:headers {"retry-after" "45"}}
-            before (Instant/now)
-            inst (http/retry-after-header->instant resp)
-            after (Instant/now)]
-        (is inst)
-        (is (<= (.toEpochMilli before) (.toEpochMilli inst)))
-        (is (<= (.toEpochMilli after) (.toEpochMilli inst)))
-        (let [inst-repeat (http/retry-after-time resp)]
-          (is (<= (Math/abs (- (.toEpochMilli inst)
-                               (.toEpochMilli inst-repeat)))
-                  5)))
-        (is (<= (Math/abs (- 45000 (.toMillis (Duration/between before inst)))) 2000))
-        (is (<= (.toEpochMilli after) (.toEpochMilli inst)))))
+  (let [received (Instant/parse "2025-10-29T12:00:00Z")]
+    (testing "Delta-seconds counts from receipt, not from the Date header"
+      (with-redefs [http/now (fn [] received)]
+        (let [resp {:headers {"retry-after" "30"
+                              "date" "Wed, 29 Oct 2025 09:00:00 GMT"}}
+              expected (Instant/parse "2025-10-29T12:00:30Z")]
+          (is (= expected (http/retry-after-header->instant resp)))
+          (is (= expected (http/retry-after-time resp))))))
     (testing "HTTP-date header"
       (let [resp {:headers {"retry-after" "Wed, 21 Oct 2015 07:28:00 GMT"}}
             expected (Instant/parse "2015-10-21T07:28:00Z")]
@@ -65,6 +52,9 @@
       (let [resp {:headers {"retry-after" "later maybe"}}]
         (is (nil? (http/retry-after-header->instant resp)))
         (is (nil? (http/retry-after-time resp)))))
+    (testing "Signed delta-seconds is invalid"
+      (is (nil? (http/retry-after-time {:headers {"retry-after" "-5"}})))
+      (is (nil? (http/retry-after-time {:headers {"retry-after" "+5"}}))))
     (testing "Missing header produces nil"
       (let [resp {:headers {}}]
         (is (nil? (http/retry-after-header->instant resp)))
@@ -76,8 +66,8 @@
         header "Wed, 21 Oct 2015 07:28:00 GMT"
         fallback (Duration/ofSeconds 5)
         delta-now (Instant/parse "2025-10-29T12:00:00Z")
-        delta-header "Wed, 29 Oct 2025 12:00:00 GMT"]
-    (testing "Delta seconds uses Date baseline to build target instant"
+        delta-header "Wed, 29 Oct 2025 09:00:00 GMT"]
+    (testing "Delta seconds ignore a Date header from a clock 3 hours behind"
       (with-redefs [http/now (fn [] delta-now)]
         (is (= (Duration/ofSeconds 30)
                (http/retry-after {:headers {"retry-after" "30"

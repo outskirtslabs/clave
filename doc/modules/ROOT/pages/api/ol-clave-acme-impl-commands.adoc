@@ -453,7 +453,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/com
 See xref:api/ol-clave-acme-commands.adoc#get-renewal-info[`ol.clave.acme.commands/get-renewal-info`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/commands.clj#L755-L792[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/commands.clj#L740-L777[source,window=_blank]
 
 '''
 
@@ -472,4 +472,4 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/com
 See xref:api/ol-clave-acme-commands.adoc#check-terms-of-service[`ol.clave.acme.commands/check-terms-of-service`]
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/commands.clj#L794-L803[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/acme/impl/commands.clj#L779-L788[source,window=_blank]

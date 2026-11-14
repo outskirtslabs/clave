@@ -737,21 +737,6 @@
                                status (assoc :status status))
                              ex))))))))
 
-(defn- parse-retry-after-ms
-  [retry-after]
-  (when retry-after
-    (try
-      (* 1000 (Long/parseLong retry-after))
-      (catch NumberFormatException _
-        (try
-          (let [formatter java.time.format.DateTimeFormatter/RFC_1123_DATE_TIME
-                date (java.time.ZonedDateTime/parse retry-after formatter)
-                now (java.time.Instant/now)
-                target (.toInstant date)]
-            (max 0 (- (.toEpochMilli target) (.toEpochMilli now))))
-          (catch Exception _
-            nil))))))
-
 (defn get-renewal-info
   "See [[ol.clave.acme.commands/get-renewal-info]]"
   ([lease session cert-or-id]
@@ -767,16 +752,16 @@
                       (ari/renewal-id ^X509Certificate cert-or-id))
          url (str renewal-info-url "/" renewal-id)]
      (try
-       (let [{:keys [body-bytes headers]}
+       (let [{:keys [body-bytes headers] :as resp}
              (http/http-req lease session {:method :get :uri url} {})
              body (when body-bytes (json/read-str (String. ^bytes body-bytes "UTF-8")))
-             retry-after (get headers "retry-after")
-             retry-after-ms (parse-retry-after-ms retry-after)]
+             retry-after-ms (when-let [^java.time.Duration delay (http/retry-after resp nil)]
+                              (.toMillis delay))]
          (when-not retry-after-ms
-           ;; RFC 9773 Section 4.3.3: missing Retry-After is a long-term error
-           ;; Clients MUST retry after 6 hours
+           ;; RFC 9773 Section 4.3.3: a missing or invalid Retry-After is a
+           ;; long-term error. Clients MUST retry after 6 hours
            (throw (errors/ex errors/renewal-info-invalid
-                             "RenewalInfo response missing Retry-After header"
+                             "RenewalInfo response has a missing or invalid Retry-After header"
                              {:url url
                               :headers headers
                               :retry-after-ms ari/long-term-retry-ms})))

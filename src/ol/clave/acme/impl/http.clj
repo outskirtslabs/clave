@@ -150,11 +150,8 @@
   (when-let [raw (some-> (get-header resp "retry-after") str str/trim)]
     (try
       (if (re-matches #"\d+" raw)
-        (let [delta (Long/parseLong raw)
-              base (or (some-> (get-header resp "date") parse-http-time)
-                       (now))
-              ^Instant base base]
-          (.plusSeconds base delta))
+        ;; RFC 9110 counts delay-seconds from when the response is received.
+        (.plusSeconds ^Instant (now) (Long/parseLong raw))
         (parse-http-time raw))
       (catch Exception _
         nil))))

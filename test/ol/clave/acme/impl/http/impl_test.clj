@@ -5,6 +5,8 @@
    [ol.clave.crypto.impl.json :as json]
    [ol.clave.impl.pebble-harness :as pebble])
   (:import
+   [java.net ServerSocket]
+   [java.net.http HttpTimeoutException]
    [java.nio.charset StandardCharsets]))
 
 (use-fixtures :once pebble/pebble-challenge-fixture)
@@ -61,3 +63,10 @@
                           :content-type (get-in missing [:headers "content-type"])
                           :body         (vec (:body missing))}
                          missing)}))))
+
+(deftest request-times-out-when-the-server-never-answers
+  ;; The OS accepts the connection into the backlog, but nothing responds.
+  (with-open [server (ServerSocket. 0)]
+    (is (thrown? HttpTimeoutException
+                 (http/request {:uri (str "http://127.0.0.1:" (.getLocalPort server) "/")
+                                :timeout-ms 200})))))

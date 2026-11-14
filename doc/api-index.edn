@@ -105,6 +105,7 @@
     "get-certificate" "get-certificate",
     "get-order" "get-order",
     "get-renewal-info" "get-renewal-info",
+    "get-timeout-ms" "get-timeout-ms",
     "load-directory" "load-directory",
     "new-account" "new-account",
     "new-authorization" "new-authorization",

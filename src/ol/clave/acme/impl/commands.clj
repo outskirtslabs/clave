@@ -28,6 +28,13 @@
 (def ^:const default-poll-interval-ms 5000)
 (def ^:const default-poll-timeout-ms 60000)
 
+(def get-timeout-ms
+  "Time to wait for the response to a directory or RenewalInfo GET (30 seconds).
+
+  Without it, a server that accepts the connection but never answers would
+  block the caller, such as the automation maintenance thread, indefinitely."
+  30000)
+
 (defn new-session
   "See [[ol.clave.acme.commands/new-session]]"
   [directory-url {:keys [http-client account-key account-kid]}]
@@ -62,7 +69,8 @@
        (let [{:keys [body nonce]}
              (http/http-req lease session {:method :get
                                            :uri directory-url
-                                           :as :json}
+                                           :as :json
+                                           :timeout-ms get-timeout-ms}
                             {})
              directory (util/qualify-keys 'ol.clave.specs body)
              qualified (cond-> directory
@@ -753,7 +761,9 @@
          url (str renewal-info-url "/" renewal-id)]
      (try
        (let [{:keys [body-bytes headers] :as resp}
-             (http/http-req lease session {:method :get :uri url} {})
+             ;; One attempt: automation retries RenewalInfo itself (RFC 9773 Section 4.3.3).
+             (http/http-req lease session {:method :get :uri url :timeout-ms get-timeout-ms}
+                            {:max-attempts 1})
              body (when body-bytes (json/read-str (String. ^bytes body-bytes "UTF-8")))
              retry-after-ms (when-let [^java.time.Duration delay (http/retry-after resp nil)]
                               (.toMillis delay))]

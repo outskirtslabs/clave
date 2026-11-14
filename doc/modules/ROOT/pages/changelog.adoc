@@ -25,6 +25,7 @@ This project uses https://www.taoensso.com/break-versioning[*Break Versioning*].
 
 === Fixed
 
+* Time out ACME directory and RenewalInfo requests after 30 seconds, so an unresponsive CA can no longer stall the maintenance loop.
 * Store ARI data under the issuing CA's storage path instead of the first configured issuer's, and drop ARI results for certificates that were replaced while the fetch ran.
 * Store OCSP staples under the issuing CA's storage path instead of the first configured issuer's, so staples for certificates from a fallback issuer survive restarts.
 * Remove duplicate IP address SANs from generated CSRs. Equal IP addresses, including differently written IPv6 addresses, previously produced repeated SAN entries.

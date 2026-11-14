@@ -10,6 +10,7 @@
    [java.net URI]
    [java.net.http HttpClient HttpRequest HttpRequest$BodyPublishers
     HttpRequest$Builder HttpResponse HttpResponse$BodyHandlers]
+   [java.time Duration]
    [java.util Locale]))
 
 (set! *warn-on-reflection* true)
@@ -40,8 +41,10 @@
     (.toUpperCase ^String (name method) Locale/ROOT)
     method))
 
-(defn- java-request [{:keys [uri method headers body]}]
+(defn- java-request [{:keys [uri method headers body timeout-ms]}]
   (let [^HttpRequest$Builder builder (HttpRequest/newBuilder (URI/create uri))]
+    (when timeout-ms
+      (.timeout builder (Duration/ofMillis (long timeout-ms))))
     (doseq [[header values] headers
             value           (if (sequential? values) values [values])]
       (.header builder
@@ -82,6 +85,7 @@
   | `:method`  | HTTP method keyword or string (default `:get`).
   | `:headers` | Map of header names to scalar or sequential string values.
   | `:body`    | `nil`, string, or byte array.
+  | `:timeout-ms` | Optional time to wait for the response headers. On expiry, `.send` throws [[java.net.http.HttpTimeoutException]].
   | `:client`  | Optional [[java.net.http.HttpClient]]; uses a shared default when absent.
 
   Returns raw `:status`, normalized `:headers`, and a byte-array `:body` for every

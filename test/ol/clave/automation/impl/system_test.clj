@@ -535,6 +535,25 @@
                              {:status :success :ari-data {:retry-after (Instant/parse "2030-01-01T00:00:00Z")}})
     (is (nil? (load-ari-data (:storage sys) "issuer-b" "ari.example.com")))))
 
+(def load-ocsp-staple #'system/load-ocsp-staple)
+
+(deftest ocsp-staple-persists-under-certificate-issuer
+  (let [current {:hash "current" :issuer-key "issuer-b"}
+        sys (ari-persist-system current)
+        this-update (Instant/parse "2030-01-10T00:00:00Z")
+        next-update (Instant/parse "2030-01-17T00:00:00Z")]
+    (persist-command-result! sys
+                             {:command :fetch-ocsp :domain "ocsp.example.com" :bundle current}
+                             {:status :success
+                              :ocsp-response {:raw-bytes (byte-array [1 2 3])
+                                              :status :good
+                                              :this-update this-update
+                                              :next-update next-update}})
+    (let [staple (load-ocsp-staple (:storage sys) "issuer-b" "ocsp.example.com")]
+      (is (= [1 2 3] (vec (:raw-bytes staple))))
+      (is (= {:status :good :this-update this-update :next-update next-update}
+             (dissoc staple :raw-bytes))))))
+
 (def run-renewal-tick! #'system/run-renewal-tick!)
 
 (defn renewal-tick-with

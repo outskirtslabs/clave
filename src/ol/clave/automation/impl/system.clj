@@ -704,16 +704,25 @@
         responder-overrides (get-in config [:ocsp :responder-overrides])]
     (ocsp/fetch-ocsp-for-bundle bundle http-client responder-overrides)))
 
+(defn- bundle-issuer-key
+  "Return the storage issuer key for `bundle`.
+
+  Uses the bundle's `:issuer-key`, so data lands where
+  [[load-certificate-bundle]] reads it. Falls back to the first configured
+  issuer only when the bundle has none."
+  [system bundle]
+  (let [first-issuer (first (get-in system [:config :issuers]))]
+    (or (:issuer-key bundle)
+        (:issuer-key first-issuer)
+        (config/issuer-key-from-url (:directory-url first-issuer)))))
+
 (defn- store-ocsp-staple!
-  "Store OCSP staple to persistent storage.
+  "Store OCSP staple to persistent storage under the certificate's issuer.
 
   Stores both the raw DER-encoded bytes and metadata (timestamps, status)."
-  [system domain ocsp-response]
+  [system cmd ocsp-response]
   (let [storage (:storage system)
-        issuers (get-in system [:config :issuers])
-        issuer-key (or (get-in (first issuers) [:issuer-key])
-                       (config/issuer-key-from-url (get-in (first issuers) [:directory-url])))
-        ocsp-key (config/ocsp-storage-key issuer-key domain)
+        ocsp-key (config/ocsp-storage-key (bundle-issuer-key system (:bundle cmd)) (:domain cmd))
         meta-key (str ocsp-key ".meta.edn")
         raw-bytes (:raw-bytes ocsp-response)]
     (when raw-bytes
@@ -873,11 +882,7 @@
   and retry-after."
   [system cmd ari-data]
   (let [storage (:storage system)
-        first-issuer (first (get-in system [:config :issuers]))
-        issuer-key (or (get-in cmd [:bundle :issuer-key])
-                       (:issuer-key first-issuer)
-                       (config/issuer-key-from-url (:directory-url first-issuer)))
-        ari-key (config/ari-storage-key issuer-key (:domain cmd))
+        ari-key (config/ari-storage-key (bundle-issuer-key system (:bundle cmd)) (:domain cmd))
         [start end] (:suggested-window ari-data)]
     (storage/store-string storage nil ari-key
                           (pr-str {:suggested-window-start (some-> start str)
@@ -1022,7 +1027,7 @@
   [system cmd result]
   (case (:command cmd)
     :fetch-ocsp (when (= :success (:status result))
-                  (store-ocsp-staple! system (:domain cmd) (:ocsp-response result)))
+                  (store-ocsp-staple! system cmd (:ocsp-response result)))
     :fetch-ari  (when (and (:ari-data result)
                            (contains? (:certs @(:cache system)) (get-in cmd [:bundle :hash])))
                   (store-ari-data! system cmd (:ari-data result)))

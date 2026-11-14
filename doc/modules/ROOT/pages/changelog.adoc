@@ -26,6 +26,7 @@ This project uses https://www.taoensso.com/break-versioning[*Break Versioning*].
 === Fixed
 
 * Store ARI data under the issuing CA's storage path instead of the first configured issuer's, and drop ARI results for certificates that were replaced while the fetch ran.
+* Store OCSP staples under the issuing CA's storage path instead of the first configured issuer's, so staples for certificates from a fallback issuer survive restarts.
 * Remove duplicate IP address SANs from generated CSRs. Equal IP addresses, including differently written IPv6 addresses, previously produced repeated SAN entries.
 ** For example, `["2001:db8::1" "2001:DB8:0:0::1"]` produced two SANs, both `2001:db8:0:0:0:0:0:1`; it now produces one.
 * Accept internationalized wildcard SANs such as `*.münchen.example`, which CSR generation previously rejected.

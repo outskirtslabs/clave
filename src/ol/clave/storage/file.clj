@@ -240,12 +240,10 @@
   (let [s (-> (String. bs StandardCharsets/UTF_8) str/trim)]
     (if (str/blank? s)
       :empty
-      (let [parts (str/split s #"\s+")
-            created (Long/parseLong (first parts))
-            updated (if-let [u (second parts)]
-                      (Long/parseLong u)
-                      created)]
-        (->LockMeta created updated)))))
+      (let [[created updated :as times] (map parse-long (take 2 (str/split s #"\s+")))]
+        (when (some nil? times)
+          (throw (ex-info "invalid lockfile" {:content s})))
+        (->LockMeta created (or updated created))))))
 
 (defn- lock-stale? [^LockMeta meta]
   (let [ref (or (:updated-ms meta) (:created-ms meta))

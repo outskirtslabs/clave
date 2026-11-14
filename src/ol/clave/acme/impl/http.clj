@@ -149,9 +149,10 @@
   ^Instant [resp]
   (when-let [raw (some-> (get-header resp "retry-after") str str/trim)]
     (try
-      (if (re-matches #"\d+" raw)
-        ;; RFC 9110 counts delay-seconds from when the response is received.
-        (.plusSeconds ^Instant (now) (Long/parseLong raw))
+      ;; RFC 9110 delay-seconds is digits only and counts from when the
+      ;; response is received. parse-long alone accepts "+5" and "-5".
+      (if-let [seconds (some-> (re-matches #"\d+" raw) parse-long)]
+        (.plusSeconds ^Instant (now) seconds)
         (parse-http-time raw))
       (catch Exception _
         nil))))

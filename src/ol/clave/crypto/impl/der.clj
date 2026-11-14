@@ -208,17 +208,16 @@
   First two arcs are encoded specially per X.690 (40*arc1 + arc2).
   Returns encoded OID byte array."
   ^bytes [dotted]
-  (let [parts (str/split dotted #"\.")
-        _ (when (< (count parts) 2)
+  (let [arcs (map parse-long (str/split dotted #"\."))
+        _ (when (or (< (count arcs) 2) (some nil? arcs))
             (throw (ex-info "Invalid OID" {:oid dotted})))
-        first-arc (Long/parseLong (first parts))
-        second-arc (Long/parseLong (second parts))
+        [first-arc second-arc] arcs
         _ (when (or (< first-arc 0) (> first-arc 2))
             (throw (ex-info "Invalid first arc" {:oid dotted :arc first-arc})))
         _ (when (and (< first-arc 2) (or (< second-arc 0) (> second-arc 39)))
             (throw (ex-info "Invalid second arc" {:oid dotted :arc second-arc})))
         body-parts (cons (encode-base128 (+ (* first-arc 40) second-arc))
-                         (map #(encode-base128 (Long/parseLong %)) (drop 2 parts)))
+                         (map encode-base128 (drop 2 arcs)))
         body (apply concat-bytes body-parts)]
     (der-primitive 0x06 body)))
 

@@ -62,12 +62,9 @@
     (when (and (pos? length) (<= length 3))
       ;; reject leading zeros to avoid octal interpretation
       (when-not (and (> length 1) (= (first octet-str) \0))
-        (try
-          (let [value (Integer/parseInt octet-str)]
-            (when (<= 0 value 255)
-              value))
-          (catch NumberFormatException _
-            nil))))))
+        (when-let [value (parse-long octet-str)]
+          (when (<= 0 value 255)
+            value))))))
 
 (defn- invalid-ipv4?
   [^String ip-string]
@@ -224,13 +221,12 @@
 
           :else nil)))))
 
-(defn- try-parse-decimal
-  "Attempt to parse a string as a decimal integer."
-  [s start end]
-  (try
-    (Integer/parseInt (subs s start end))
-    (catch NumberFormatException _
-      -1)))
+(defn- parse-scope-index
+  "Parse an IPv6 scope as a numeric interface index, or nil."
+  [s]
+  (when-let [index (parse-long s)]
+    (when (<= 0 index Integer/MAX_VALUE)
+      index)))
 
 (defn bytes->inet-address
   "Convert a byte array into an InetAddress.
@@ -245,9 +241,9 @@
      (if scope
        (if (instance? Inet6Address address)
          (let [v6-address      ^Inet6Address address
-               interface-index (try-parse-decimal scope 0 (count scope))]
-           (if (not= interface-index -1)
-             (Inet6Address/getByAddress nil (.getAddress v6-address) ^Integer interface-index)
+               interface-index (parse-scope-index scope)]
+           (if interface-index
+             (Inet6Address/getByAddress nil (.getAddress v6-address) (int interface-index))
              (try
                (if-let [as-interface (NetworkInterface/getByName scope)]
                  (Inet6Address/getByAddress nil (.getAddress v6-address) as-interface)

@@ -154,7 +154,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.
 
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L357-L412[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L355-L410[source,window=_blank]
 
 '''
 
@@ -167,7 +167,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.
 
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L357-L412[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L355-L410[source,window=_blank]
 
 '''
 
@@ -184,7 +184,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.
 
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L357-L412[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L355-L410[source,window=_blank]
 
 '''
 
@@ -206,7 +206,7 @@ for each platform.
 Returns `nil` if the home directory cannot be determined.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L442-L449[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L440-L447[source,window=_blank]
 
 '''
 
@@ -261,7 +261,7 @@ Returns `nil` if a suitable directory cannot be determined.
 ----
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L451-L500[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L449-L498[source,window=_blank]
 
 '''
 
@@ -314,7 +314,7 @@ Returns `nil` if a suitable directory cannot be determined.
 ----
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L502-L549[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L500-L547[source,window=_blank]
 
 '''
 
@@ -367,7 +367,7 @@ Returns `nil` if a suitable directory cannot be determined.
 ----
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L551-L598[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L549-L596[source,window=_blank]
 
 '''
 
@@ -425,7 +425,7 @@ Returns `nil` if a suitable directory cannot be determined.
 ----
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L600-L649[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L598-L647[source,window=_blank]
 
 '''
 
@@ -467,4 +467,4 @@ Example:
 ----
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L651-L689[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/storage/file.clj#L649-L687[source,window=_blank]

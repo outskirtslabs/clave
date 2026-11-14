@@ -457,7 +457,7 @@ First two arcs are encoded specially per X.690 (40*arc1 + arc2).
 Returns encoded OID byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L204-L223[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L204-L222[source,window=_blank]
 
 '''
 
@@ -478,7 +478,7 @@ Encodes string using UTF-8 character set.
 Returns encoded UTF8String byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L225-L231[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L224-L230[source,window=_blank]
 
 '''
 
@@ -499,7 +499,7 @@ Wraps arbitrary byte content in OCTET STRING tag (0x04).
 Returns encoded OCTET STRING byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L233-L239[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L232-L238[source,window=_blank]
 
 '''
 
@@ -520,7 +520,7 @@ First content byte specifies number of unused bits (always 0 here).
 Returns encoded BIT STRING byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L241-L250[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L240-L249[source,window=_blank]
 
 '''
 
@@ -542,7 +542,7 @@ Used for dates before 2050 per X.509 conventions.
 Returns encoded UTCTime byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L254-L263[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L253-L262[source,window=_blank]
 
 '''
 
@@ -564,7 +564,7 @@ Used for dates in 2050 or later per X.509 conventions.
 Returns encoded GeneralizedTime byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L265-L274[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L264-L273[source,window=_blank]
 
 '''
 
@@ -586,7 +586,7 @@ Used for IMPLICIT tagging in ASN.1.
 Returns encoded context-specific byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L278-L286[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L277-L285[source,window=_blank]
 
 '''
 
@@ -608,7 +608,7 @@ Used for IMPLICIT tagging of primitive types in ASN.1.
 Returns encoded context-specific byte array.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L288-L296[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L287-L295[source,window=_blank]
 
 '''
 
@@ -629,7 +629,7 @@ Supports short form (single byte < 128) and long form (multi-byte).
 Returns vector of [length-value number-of-bytes-consumed].
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L300-L320[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L299-L319[source,window=_blank]
 
 '''
 
@@ -655,7 +655,7 @@ Returns a map with:
 - `:total-length` - total bytes consumed including tag and length
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L322-L354[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L321-L353[source,window=_blank]
 
 '''
 
@@ -676,7 +676,7 @@ Takes the value bytes (not including SEQUENCE tag/length) and returns
 a vector of TLV maps.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L356-L368[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L355-L367[source,window=_blank]
 
 '''
 
@@ -694,7 +694,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Decode a DER INTEGER value bytes to BigInteger.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L372-L375[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L371-L374[source,window=_blank]
 
 '''
 
@@ -712,7 +712,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Decode a DER ENUMERATED value bytes to long.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L377-L380[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L376-L379[source,window=_blank]
 
 '''
 
@@ -733,7 +733,7 @@ First two arcs are encoded as (40 * arc1 + arc2) in the first byte(s).
 Subsequent arcs use base-128 encoding with high bit continuation.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L382-L412[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L381-L411[source,window=_blank]
 
 '''
 
@@ -751,7 +751,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Return the raw bytes from an OCTET STRING value.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L414-L417[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L413-L416[source,window=_blank]
 
 '''
 
@@ -771,7 +771,7 @@ Decode a BIT STRING value, returning the actual bits as bytes.
 First byte indicates unused bits in the last byte.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L419-L430[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L418-L429[source,window=_blank]
 
 '''
 
@@ -789,7 +789,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Decode an IA5String (ASCII) value to String.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L432-L435[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L431-L434[source,window=_blank]
 
 '''
 
@@ -807,7 +807,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Decode a UTF8String value to String.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L437-L440[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L436-L439[source,window=_blank]
 
 '''
 
@@ -825,7 +825,7 @@ link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/d
 Decode a PrintableString value to String.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L442-L445[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L441-L444[source,window=_blank]
 
 '''
 
@@ -846,7 +846,7 @@ Format: YYYYMMDDHHmmss[.fraction]Z
 Supports optional fractional seconds.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L458-L469[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L457-L468[source,window=_blank]
 
 '''
 
@@ -866,7 +866,7 @@ Decode a UTCTime value to java.time.Instant.
 Format: YYMMDDHHmmssZ (2-digit year, interpreted as 1950-2049).
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L480-L490[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L479-L489[source,window=_blank]
 
 '''
 
@@ -886,7 +886,7 @@ Find a context-specific tagged element by tag number in a sequence of TLVs.
 Returns the TLV map if found, nil otherwise.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L494-L501[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L493-L500[source,window=_blank]
 
 '''
 
@@ -906,7 +906,7 @@ Unwrap a DER OCTET STRING and return its content bytes.
 Parses the TLV structure and extracts the value.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L503-L511[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L502-L510[source,window=_blank]
 
 '''
 
@@ -926,4 +926,4 @@ Unwrap a DER SEQUENCE and return its decoded elements.
 Parses the TLV structure and decodes all child elements.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L513-L521[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/der.clj#L512-L520[source,window=_blank]

@@ -36,7 +36,7 @@ InetAddress instance or nil if the input is an invalid ip address literal.
 Convert an IP string to bytes. Returns [byte-array scope-id] or nil if invalid.
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L204-L225[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L201-L222[source,window=_blank]
 
 '''
 
@@ -59,7 +59,7 @@ Args:
   scope: optional scope identifier for IPv6 addresses
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L235-L260[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L231-L256[source,window=_blank]
 
 '''
 
@@ -94,4 +94,4 @@ Returns:
   An InetAddress object, or nil if the input couldn't be parsed
 
 [.api-source]
-link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L262-L294[source,window=_blank]
+link:https://github.com/outskirtslabs/clave/blob/main/src/ol/clave/crypto/impl/parse_ip.clj#L258-L290[source,window=_blank]

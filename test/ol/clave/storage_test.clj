@@ -47,8 +47,8 @@
 (defn- read-lock-meta [^Path filename]
   (let [s (String. (Files/readAllBytes filename) StandardCharsets/UTF_8)
         parts (str/split (str/trim s) #"\s+")]
-    {:created-ms (Long/parseLong (first parts))
-     :updated-ms (Long/parseLong (second parts))}))
+    {:created-ms (parse-long (first parts))
+     :updated-ms (parse-long (second parts))}))
 
 (defn- write-lock-meta! [^Path filename created-ms updated-ms]
   (Files/createDirectories (.getParent filename) (make-array FileAttribute 0))

@@ -5,6 +5,7 @@
    [ol.clave.acme.challenge :as challenge]
    [ol.clave.automation :as automation]
    [ol.clave.automation.impl.config :as config]
+   [ol.clave.automation.impl.system :as system]
    [ol.clave.certificate :as certificate]
    [ol.clave.certificate.impl.keygen :as keygen]
    [ol.clave.impl.pebble-harness :as pebble]
@@ -73,10 +74,11 @@
   (testing "stop waits for in-flight operations and sends shutdown signal"
     (let [storage (file-storage/file-storage {:root (test-util/temp-storage-dir)})
           domain "localhost"
-          solver-started (atom false)
+          solver-started (promise)
+          release-solver (promise)
           solver {:present (fn [_lease chall account-key]
-                             (reset! solver-started true)
-                             (Thread/sleep 50)
+                             (deliver solver-started true)
+                             @release-solver
                              (let [token (::specs/token chall)
                                    key-auth (challenge/key-authorization chall account-key)]
                                (pebble/challtestsrv-add-http01 token key-auth)
@@ -89,21 +91,27 @@
                                              :solvers {:http-01 solver}
                                              :http-client pebble/http-client-opts})
           queue (automation/subscribe-events system)]
-      ;; Start async certificate obtain
-      (automation/manage-domains system [domain])
-      ;; Wait for solver to start
-      (is (test-util/wait-until #(deref solver-started) {:timeout-ms 5000}))
-      ;; Stop while operation is in-flight
-      (let [t0 (System/currentTimeMillis)
-            _ (automation/stop system)
-            duration (- (System/currentTimeMillis) t0)]
-        (is (>= duration 25))
-        (is (false? (automation/started? system)))
-        (is (storage/exists? storage nil
-                             (config/cert-storage-key (config/issuer-key-from-url (pebble/uri)) domain))))
-      ;; Verify shutdown signal on queue
-      (is (some #(= :system-stopped (:type %))
-                (loop [evts []]
-                  (if-let [e (.poll queue 100 TimeUnit/MILLISECONDS)]
-                    (recur (conj evts e))
-                    evts)))))))
+      (try
+        ;; Start async certificate obtain
+        (automation/manage-domains system [domain])
+        (is (deref solver-started 5000 false) "solver starts")
+        ;; Stop while operation is in-flight
+        (let [stopped (future (automation/stop system))]
+          (is (= ::running (deref stopped 200 ::running))
+              "stop waits for the in-flight obtain")
+          (deliver release-solver true)
+          (is (not= ::timeout (deref stopped (+ system/*shutdown-timeout-ms* 5000) ::timeout))
+              "stop returns after the obtain completes")
+          (is (false? (automation/started? system)))
+          (is (storage/exists? storage nil
+                               (config/cert-storage-key (config/issuer-key-from-url (pebble/uri)) domain))))
+        ;; Verify shutdown signal on queue
+        (is (some #(= :system-stopped (:type %))
+                  (loop [evts []]
+                    (if-let [e (.poll queue 100 TimeUnit/MILLISECONDS)]
+                      (recur (conj evts e))
+                      evts))))
+        (finally
+          (deliver release-solver true)
+          (when (automation/started? system)
+            (automation/stop system)))))))

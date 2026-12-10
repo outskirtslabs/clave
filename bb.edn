@@ -1,6 +1,6 @@
 {:deps  {outskirtslabs/bb-tasks
          {:git/url "https://github.com/outskirtslabs/bb-tasks"
-          :git/sha "530c28d07af097e27a7118fdae823cc532bca76c"}}
+          :git/sha "6ca7e6e76acf025bf724049416231b84ab987c40"}}
  :pods  {clj-kondo/clj-kondo {:version "2026.01.19"}}
  :paths ["resources" "scripts"]
  :tasks {:requires ([babashka.fs :as fs]
@@ -47,7 +47,7 @@
           :task (shell "clojure-lsp diagnostics")}
 
          deps
-         {:doc  "Inspect dependencies: bb deps; bb deps flat; bb deps why DEPENDENCY"
+         {:doc  "Inspect dependencies: bb deps; bb deps flat; bb deps count; bb deps why DEPENDENCY"
           :task (apply deps-list/-main *command-line-args*)}
 
          doc:preview

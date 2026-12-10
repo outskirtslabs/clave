@@ -1,11 +1,12 @@
 {:deps  {outskirtslabs/bb-tasks
          {:git/url "https://github.com/outskirtslabs/bb-tasks"
-          :git/sha "9dbc6d77384b51ffde69007e98a0420b3cf6a0a7"}}
+          :git/sha "530c28d07af097e27a7118fdae823cc532bca76c"}}
  :pods  {clj-kondo/clj-kondo {:version "2026.01.19"}}
  :paths ["resources" "scripts"]
  :tasks {:requires ([babashka.fs :as fs]
                     [clojure.string :as str]
                     [babashka.tasks :refer [shell]]
+                    [ol.bb-tasks.deps-list :as deps-list]
                     [ol.bb-tasks.gen-docs :as gen-docs]
                     [ol.bb-tasks.publish-clojars :as publish-clojars])
          :init     (do (def paths #_["src" "test" "dev" "examples"] ["src" "test" "examples"]))
@@ -32,9 +33,8 @@
           :task (apply shell "cljfmt check " paths)}
 
          lint:copy-configs
-         {:doc  "Copy clj-kondo config files from deps in the project"
-          :task (let [cp (-> (shell {:out :string} "clojure -Spath -M:test:dev") :out str/trim)]
-                  (shell (str "clj-kondo --lint " cp " --dependencies --copy-configs --skip-lint")))}
+         {:doc  "Copy clj-kondo configs from dependencies"
+          :task (shell "clj-kondo" "--lint" (-> (shell {:out :string} "clojure -Spath -M:test:dev") :out str/trim) "--dependencies" "--copy-configs" "--skip-lint")}
 
          lint
          {:doc  "Run the clj-kondo linter on the clojure code"
@@ -46,9 +46,9 @@
          {:doc  "Run clojure-lsp diagnostics to find unused public functions"
           :task (shell "clojure-lsp diagnostics")}
 
-         deps-tree
-         {:doc  "Show dependency tree"
-          :task (clojure "-X:deps tree :aliases '[:dev]'")}
+         deps
+         {:doc  "Inspect dependencies: bb deps; bb deps flat; bb deps why DEPENDENCY"
+          :task (apply deps-list/-main *command-line-args*)}
 
          doc:preview
          {:doc  "Run cljdoc preview server"

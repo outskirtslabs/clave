@@ -18,8 +18,10 @@
   (:import
    [java.net InetAddress]
    [java.nio.charset StandardCharsets]
-   [java.security Signature]
+   [java.security KeyPair PublicKey Signature]
    [java.security.interfaces ECPublicKey RSAPublicKey]))
+
+(set! *warn-on-reflection* true)
 
 (defn- der-null
   "Encode DER NULL."
@@ -245,7 +247,7 @@
   "Select signature algorithm and OID based on public key type.
 
   Returns {:jca-name String :algorithm-identifier bytes}"
-  [pub-key]
+  [^PublicKey pub-key]
   (let [algo (.getAlgorithm pub-key)]
     (cond
       ;; Ed25519
@@ -276,7 +278,7 @@
   "Detect algorithm details from keypair.
 
   Returns keyword: :rsa-2048, :rsa-3072, :rsa-4096, :ec-p256, :ec-p384, :ed25519"
-  [keypair]
+  [^KeyPair keypair]
   (let [pub (.getPublic keypair)
         algo (.getAlgorithm pub)]
     (cond
@@ -303,7 +305,7 @@
 
 (defn create-csr
   "See [[ol.clave.certificate/csr]]"
-  [key-pair sans & [opts]]
+  [^KeyPair key-pair sans & [opts]]
   (when (empty? sans)
     (throw (errors/ex errors/invalid-san
                       "SANs cannot be empty"
